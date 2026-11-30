@@ -66,6 +66,13 @@ a { color: inherit; }
 }
 .brand { font-size: 0.95rem; font-weight: 600; white-space: nowrap; }
 .brand a { text-decoration: none; }
+/* "About this site": a small circled i right after the name */
+.info-btn {
+  flex: none; display: inline-flex; align-items: center; justify-content: center;
+  width: 2rem; height: 2rem; margin-left: -0.65rem; padding: 0; border: 0; border-radius: 50%;
+  background: none; color: var(--ink-2);
+}
+.info-btn:hover { color: var(--ink); }
 
 .when { display: flex; align-items: center; gap: 0.35rem; margin-left: auto; }
 .now, .filters-btn {
@@ -358,10 +365,24 @@ a { color: inherit; }
   padding: 0.45rem 1rem; border-top: 1px solid var(--line); font-size: 0.78rem; color: var(--ink-2);
 }
 .foot a { color: var(--ink); text-underline-offset: 2px; }
-.about summary { cursor: pointer; color: var(--ink-2); }
-.about summary:hover { color: var(--ink); }
-.about[open] { flex-basis: 100%; order: 2; }
-.about p { max-width: 80ch; margin-top: 0.25rem; color: var(--ink-3); }
+
+/* ---- About this site: a modal here, a bottom sheet on phones ---- */
+.info {
+  width: min(34rem, calc(100vw - 2rem)); max-height: min(42rem, calc(100dvh - 4rem));
+  padding: 0 1.25rem 1.25rem; overflow-y: auto; overscroll-behavior: contain;
+  border: 1px solid var(--line-2); border-radius: 8px; background: var(--bg); color: var(--ink);
+  box-shadow: 0 8px 32px rgb(0 0 0 / 0.12); font-size: 15px; line-height: 1.5;
+}
+.info::backdrop { background: rgb(0 0 0 / 0.25); }
+.info-head {
+  position: sticky; top: 0; z-index: 1; display: flex; align-items: flex-start; justify-content: space-between; gap: 0.5rem;
+  padding: 0.9rem 0 0.2rem; background: var(--bg);
+}
+.info-head h2 { font-size: 1.15rem; font-weight: 600; line-height: 1.3; }
+.info p { margin-top: 0.75rem; max-width: 62ch; }
+.info .info-fine { color: var(--ink-2); }
+.info .info-credit { margin-top: 1rem; padding-top: 0.75rem; border-top: 1px solid var(--line); color: var(--ink-2); }
+.info-credit a { color: var(--ink); text-underline-offset: 3px; }
 
 /* ---- touch screens: pinch to zoom, so no +/- buttons ---- */
 @media (max-width: 819px), (hover: none) and (pointer: coarse) {
@@ -374,19 +395,21 @@ a { color: inherit; }
   .narrow-only { display: inline; }
 
   .top {
-    flex-wrap: wrap; gap: 0.5rem;
+    flex-wrap: wrap; gap: 0.5rem 0.4rem;
     padding: 0.5rem max(0.75rem, env(safe-area-inset-right)) 0.5rem max(0.75rem, env(safe-area-inset-left));
   }
-  /* row 1: name + search; row 2: Now, day, time, then Filters on the right */
-  .brand { flex: 0 1 6.5rem; min-width: 0; line-height: 1.2; white-space: normal; }
+  /* row 1: name (two lines), About, search; row 2: Now, day, time, then Filters on the right */
+  .brand { flex: none; line-height: 1.2; }
+  .brand span { display: block; }
+  .info-btn { width: 40px; height: 44px; margin: 0 -6px; } /* big enough to tap; the overhang only covers the gaps */
   .search { position: static; flex: 1 1 10rem; max-width: none; } /* results span the whole header */
   .results { left: max(0.75rem, env(safe-area-inset-left)); right: max(0.75rem, env(safe-area-inset-right)); }
   .when { margin-left: 0; gap: 0.3rem; }
   .filters-btn { margin-left: auto; }
   .search input, #time-in, #day-in { font-size: 16px; } /* below 16px iOS zooms the page on focus */
   .now, .filters-btn, #time-in, #day-in, .search input { min-height: 44px; }
-  .now, .filters-btn { padding: 0 0.7rem; }
-  .search input { padding: 0 0.7rem; }
+  .now, .filters-btn { padding: 0 0.6rem; }
+  .search input { padding: 0 0.5rem; }
   #time-in { padding: 0 0.4rem; }
   #day-in { padding: 0 1.35rem 0 0.5rem; background-position: right 0.5rem center; }
   .results li { padding: 0.75rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } /* about 44px tall */
@@ -412,10 +435,18 @@ a { color: inherit; }
   .filter legend { font-size: 0.8rem; margin-bottom: 0.4rem; }
   .filter span { display: inline-flex; align-items: center; min-height: 44px; padding: 0 0.85rem; font-size: 0.9rem; }
 
-  /* the footer, moved into the Filters sheet by app.js */
-  .filters .foot { padding: 0.75rem 0 0; border-top: 1px solid var(--line); font-size: 0.84rem; gap: 0 1.25rem; align-items: center; }
-  .filters .foot > p, .filters .about summary { padding: 0.7rem 0; }
-  .filters .about[open] { padding-bottom: 0.25rem; }
+  /* About this site: a sheet from the bottom; drag the header down, tap outside, × or Esc to close */
+  .info {
+    width: 100%; max-width: none; max-height: 85dvh; margin: auto 0 0;
+    padding: 0 max(1.25rem, env(safe-area-inset-right)) calc(1.5rem + env(safe-area-inset-bottom)) max(1.25rem, env(safe-area-inset-left));
+    border: 0; border-top: 1px solid var(--line-2); border-radius: 12px 12px 0 0;
+    box-shadow: 0 -4px 16px rgb(0 0 0 / 0.08); font-size: 16px;
+    animation: sheet-in 0.24s ease-out; transition: transform 0.2s ease-out;
+  }
+  .info.dragging { transition: none; }
+  .info.closing { transform: translateY(100%) !important; transition: transform 0.2s ease-in; }
+  .info-head { padding-top: 1.1rem; touch-action: none; cursor: grab; }
+  .info-head h2 { padding-top: 0.15rem; }
 
   /* map controls: no zoom buttons, locate bottom right, compact key and attribution, clear of the home bar */
   .leaflet-container .leaflet-bottom { bottom: env(safe-area-inset-bottom); }
@@ -429,7 +460,8 @@ a { color: inherit; }
   .locate-btn { min-height: 44px; padding: 0 1rem 0 0.85rem; font-size: 15px; box-shadow: 0 2px 8px rgb(0 0 0 / 0.16); }
   .locate-msg { max-width: calc(100vw - 10rem); }
   /* hidden while a sheet (rooms, Near you, Filters) covers the map */
-  .has-panel .leaflet-control.locate, body:has(.filters:not([hidden])) .leaflet-control.locate { display: none; }
+  .has-panel .leaflet-control.locate, body:has(.filters:not([hidden])) .leaflet-control.locate,
+  body:has(.info[open]) .leaflet-control.locate { display: none; }
   .has-panel .leaflet-container .leaflet-bottom { bottom: var(--sheet-h); }
   .has-panel .map-legend { display: none; }
 
@@ -454,11 +486,11 @@ a { color: inherit; }
   .panel-close { width: 44px; height: 44px; margin: -0.35rem -0.75rem 0 0; }
   .back-link { min-height: 44px; margin: -0.6rem 0 -0.2rem; }
   .photo-close { width: 44px; height: 44px; margin: -0.4rem -0.6rem 0 0; }
-  .foot { padding: 0.35rem 0.75rem; }
+  .foot { display: none; } /* the credit is in the About sheet on phones */
 }
 
 @media (min-width: 560px) and (max-width: 819px) {
-  .brand { flex-basis: auto; white-space: nowrap; }
+  .brand span { display: inline; }
 }
 
 @keyframes sheet-in { from { transform: translateY(100%); } }

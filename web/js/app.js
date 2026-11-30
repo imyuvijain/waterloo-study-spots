@@ -16,7 +16,7 @@ const CAMPUS_RADIUS_KM = 3; // buildings farther than this from the median build
 const CORE_RADIUS_KM = 1; // the initial view fits buildings within this distance of the median building
 const STRIP_START = 7 * 60, STRIP_END = 22 * 60;
 const COLOR_NONE = [232, 234, 236], COLOR_ALL = [30, 122, 79];
-// Phones: the rooms panel is a bottom sheet over the map, and the footer lives in the Filters sheet.
+// Phones: the rooms panel and About this site are bottom sheets over the map.
 const PHONE = window.matchMedia('(max-width: 819px)');
 const phone = () => PHONE.matches;
 
@@ -579,31 +579,71 @@ function syncPanel() {
   if (ll) keepVisible(ll);
 }
 
-// Phones: drag the sheet's header down to dismiss it. Plain pointer events, no library.
-function initSheet() {
-  const panel = $('panel');
+// Phones: drag a sheet's header (matching `handle`) down to dismiss it. Plain pointer events, no library.
+function dragToClose(sheet, handle, close, busy) {
   let id = null, y0 = 0, t0 = 0, dy = 0;
-  panel.addEventListener('pointerdown', (e) => {
-    if (!phone() || id !== null || closing || !e.target.closest('.panel-head') || e.target.closest('button, a')) return;
+  sheet.addEventListener('pointerdown', (e) => {
+    if (!phone() || id !== null || busy() || !e.target.closest(handle) || e.target.closest('button, a')) return;
     id = e.pointerId; y0 = e.clientY; t0 = performance.now(); dy = 0;
-    panel.setPointerCapture(id);
-    panel.classList.add('dragging');
+    sheet.setPointerCapture(id);
+    sheet.classList.add('dragging');
   });
-  panel.addEventListener('pointermove', (e) => {
+  sheet.addEventListener('pointermove', (e) => {
     if (e.pointerId !== id) return;
     dy = Math.max(0, e.clientY - y0);
-    panel.style.transform = dy ? `translateY(${dy}px)` : '';
+    sheet.style.transform = dy ? `translateY(${dy}px)` : '';
   });
   const end = (e) => {
     if (e.pointerId !== id) return;
     id = null;
-    panel.classList.remove('dragging');
+    sheet.classList.remove('dragging');
     const fast = dy > 24 && dy / Math.max(1, performance.now() - t0) > 0.5;
-    if (dy > Math.min(120, panel.offsetHeight / 3) || fast) closePanel();
-    else panel.style.transform = '';
+    if (dy > Math.min(120, sheet.offsetHeight / 3) || fast) close();
+    else sheet.style.transform = '';
   };
-  panel.addEventListener('pointerup', end);
-  panel.addEventListener('pointercancel', end);
+  sheet.addEventListener('pointerup', end);
+  sheet.addEventListener('pointercancel', end);
+}
+
+function initSheet() {
+  dragToClose($('panel'), '.panel-head', closePanel, () => !!closing);
+}
+
+/* ---------- About this site: a modal dialog, drawn as a bottom sheet on phones ---------- */
+function initInfo() {
+  const dlg = $('info'), btn = $('info-btn');
+  let shutting = null;
+  const finish = () => {
+    clearTimeout(shutting);
+    shutting = null;
+    dlg.classList.remove('closing');
+    dlg.style.transform = '';
+    if (dlg.open) dlg.close();
+  };
+  const close = () => {
+    if (!dlg.open || shutting) return;
+    // On a phone, slide the sheet down first (unless the user prefers less motion).
+    if (phone() && !reducedMotion()) {
+      dlg.classList.add('closing');
+      shutting = setTimeout(finish, 200);
+    } else finish();
+  };
+  btn.addEventListener('click', () => {
+    if (dlg.open) return;
+    setFiltersOpen(false);
+    dlg.showModal();
+    dlg.scrollTop = 0;
+  });
+  $('info-close').addEventListener('click', close);
+  dlg.addEventListener('cancel', (e) => { e.preventDefault(); close(); }); // Esc
+  // A tap on the backdrop lands on the dialog itself, outside its box.
+  dlg.addEventListener('click', (e) => {
+    if (e.target !== dlg) return;
+    const r = dlg.getBoundingClientRect();
+    if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) close();
+  });
+  dlg.addEventListener('close', () => btn.focus({ preventScroll: true }));
+  dragToClose(dlg, '.info-head', close, () => !!shutting);
 }
 
 function buildingView(date, ctx) {
@@ -844,15 +884,6 @@ function initControls() {
   fBtn.addEventListener('click', () => setFiltersOpen(fBox.hidden));
   $('filters-done').addEventListener('click', () => { setFiltersOpen(false); fBtn.focus({ preventScroll: true }); });
 
-  // On phones the credit and "About the data" move from the footer row into the Filters sheet.
-  const foot = document.querySelector('.foot'), footHome = foot.parentNode, footNext = foot.nextSibling;
-  const placeFoot = () => {
-    if (phone()) fBox.append(foot);
-    else if (foot.parentNode !== footHome) footHome.insertBefore(foot, footNext);
-  };
-  placeFoot();
-  PHONE.addEventListener('change', placeFoot);
-
   // Keep the search results above the on-screen keyboard: --vvh is the height you can actually see.
   const vv = window.visualViewport;
   if (vv) {
@@ -954,6 +985,7 @@ function render({ keepFocus = false } = {}) {
 
 /* ---------- boot ---------- */
 async function boot() {
+  initInfo(); // works even if the room data fails to load
   try {
     state.data = await loadData();
   } catch (e) {

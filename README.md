@@ -1,6 +1,6 @@
-# Waterloo Lecture Halls
+# Waterloo Free Lecture Halls
 
-Find a free lecture hall or classroom at the University of Waterloo. Pick a time (or leave it on "Now") and the campus map shows how many rooms in each building have no class scheduled, how long each one stays free, and what's booked next.
+Find a lecture hall or classroom at the University of Waterloo with no class scheduled. Pick a time (or leave it on "Now") and the campus map shows how many rooms in each building have no class scheduled, how long each one stays free, and what's booked next.
 
 **Live site:** [campus.yuvijain.com](https://campus.yuvijain.com/)
 
@@ -14,6 +14,7 @@ Find a free lecture hall or classroom at the University of Waterloo. Pick a time
 - **Search.** Jump straight to a building or a room, e.g. `MC 2065`.
 - **Locate me.** Centre the map on where you are.
 - **Filters.** Show only rooms free for 30 min, 1 h or 2 h or more, and turn on extra layers: libraries (open hours and how busy they are) and curated study spots.
+- **About this site.** The (i) button next to the name explains what "free" means and where the data comes from.
 - **Works on phones.**
 
 ![Rooms in the Mathematics & Computer building, with photos and free-until times](docs/screenshots/building.png)
@@ -22,7 +23,7 @@ Find a free lecture hall or classroom at the University of Waterloo. Pick a time
 
 ## How it works
 
-"Free" means no class is scheduled in the room at that time. Bookings, events and exams aren't in the data, and rooms with no classes all term aren't listed. Seat counts marked "est." are the largest class timetabled in the room, not official capacities. This is an unofficial project and isn't affiliated with the University of Waterloo.
+"Free" means no class is scheduled in the room at that time. Bookings, events and exams aren't in the data, and rooms with no classes all term aren't listed. Seat counts marked "est." are the largest class timetabled in the room, not official capacities. This is an unofficial project and isn't affiliated with the University of Waterloo. The same notes are on the site under the (i) button.
 
 The site is static HTML, CSS and vanilla JavaScript with [Leaflet](https://leafletjs.com/) and OpenStreetMap tiles. There is no backend or build step. Python scripts turn the term's timetable into JSON files that the page loads.
 
