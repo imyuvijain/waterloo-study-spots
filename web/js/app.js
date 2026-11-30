@@ -6,6 +6,7 @@ import { cleanManifest, photosFor, stepIndex } from './photos.js';
 import { cleanSizes, capacityLabel, CAPACITY_NOTE } from './capacity.js';
 import { FALLBACK_BUILDING_NAMES } from './studyspots.js';
 import { placeLabels } from './labels.js';
+import { isOnCampus, nearestBuildings, walkLabel } from './nearby.js';
 
 /* ---------- constants ---------- */
 const MAP_CENTER = [43.4729, -80.5489]; // only used if no building has coordinates
@@ -30,6 +31,7 @@ const state = {
   minutes: 0,
   minFree: 'all', // 'all' | 0 | 30 | 60 | 120
   selected: null, // building code
+  nearby: null, // [lat, lng] of the last on-campus location fix while the "Near you" list is open
   highlightRoom: null,
   photos: new Map(), // room id -> { views, thumb }, from data/room_photos.json (optional)
   sizes: new Map(), // room id -> estimated seats, from data/room_sizes.json (optional)
@@ -270,10 +272,16 @@ function addLocateControl() {
       L.circle(e.latlng, { radius: e.accuracy, weight: 1, color: '#1a5fd0', fillColor: '#1a5fd0', fillOpacity: 0.08, interactive: false }),
       L.circleMarker(e.latlng, { radius: 6, weight: 2, color: '#fff', fillColor: '#1a5fd0', fillOpacity: 1, interactive: false }),
     ]).addTo(map);
-    map.setView(e.latlng, Math.max(map.getZoom(), 17), { animate: !reducedMotion() });
-    mapMoved = true;
-    const km = campusCenter ? kmBetween([campusCenter.lat, campusCenter.lng], [e.latlng.lat, e.latlng.lng]) : 0;
-    say(km > CAMPUS_RADIUS_KM ? `You're about ${Math.round(km)} km from campus.` : '');
+    const here = [e.latlng.lat, e.latlng.lng];
+    if (isOnCampus(here, classBuildings())) {
+      say('');
+      showNearby(here);
+      return;
+    }
+    // Off campus: a list of far-away buildings isn't useful, so just say so and leave the map alone.
+    const km = campusCenter ? kmBetween([campusCenter.lat, campusCenter.lng], here) : 0;
+    say(km >= 2 ? `You're not on campus (about ${Math.round(km)} km away).` : "You're not on campus.");
+    if (state.nearby) { state.nearby = null; render(); }
   });
   map.on('locationerror', (e) => {
     btn.classList.remove('busy');
@@ -470,6 +478,7 @@ function renderPanel() {
   let kids = [];
   if (layers?.selectedLibrary()) kids = layers.libraryView();
   else if (state.selected) kids = buildingView(date, ctx);
+  else if (state.nearby) kids = nearbyView(date);
   if (!kids.length) { panel.replaceChildren(); return; }
   const [title, ...rest] = kids.filter(Boolean);
   panel.replaceChildren(
@@ -513,12 +522,13 @@ function closePanel() {
 function closePanelNow() {
   const hadFocus = $('panel').contains(document.activeElement);
   state.selected = null;
+  state.nearby = null;
   layers?.clearLibrary();
   render();
   if (hadFocus) $('map').focus({ preventScroll: true });
 }
 
-const selectionKey = () => (layers?.selectedLibrary() ? `lib:${layers.selectedLibrary()}` : state.selected || '');
+const selectionKey = () => (layers?.selectedLibrary() ? `lib:${layers.selectedLibrary()}` : state.selected || (state.nearby ? 'near' : ''));
 
 // Pixels at the bottom of the map hidden under the rooms sheet (phones only; on wider screens the
 // panel sits beside the map instead).
@@ -547,7 +557,7 @@ function keepVisible(ll) {
 // stays put; whenever the selection changes and it ends up under the panel/sheet, pan to it.
 let lastSel = '';
 function syncPanel() {
-  const open = !!(state.selected || layers?.selectedLibrary());
+  const open = !!(state.selected || layers?.selectedLibrary() || state.nearby);
   const panel = $('panel');
   const key = selectionKey();
   const changed = key !== lastSel;
@@ -600,8 +610,10 @@ function buildingView(date, ctx) {
     .sort((a, c) => Number(c.s.free) - Number(a.s.free));
   const freeCount = rows.filter((x) => x.s.free).length;
   const shown = rows.filter((x) => passes(x.s));
+  const title = h('h2', { class: 'panel-title' }, h('span', { class: 'code' }, code), bName && bName !== code ? ` ${bName}` : '');
   const out = [
-    h('h2', { class: 'panel-title' }, h('span', { class: 'code' }, code), bName && bName !== code ? ` ${bName}` : ''),
+    state.nearby ? h('div', { class: 'panel-title-wrap' },
+      h('button', { type: 'button', class: 'back-link', onclick: backToNearby }, '\u2039 Near you'), title) : title,
     h('p', { class: 'panel-sub' }, rows.length
       ? `${freeCount} of ${rows.length} rooms free${state.minFree !== 'all' && state.minFree > 0 ? `; ${shown.length} free for ${fmtDuration(state.minFree)}+` : ''}`
       : 'No timetabled classrooms are listed for this building.'),
@@ -618,6 +630,94 @@ function buildingView(date, ctx) {
     out.push(axis(), h('ul', { class: 'rooms' }, shown.map(({ r, s }) => roomRow(r, s, ctx))));
   }
   return out;
+}
+
+/* ---------- "Near you": opened by a location fix on campus ---------- */
+let _classBuildings;
+// Buildings with timetabled rooms and coordinates, in the shape nearby.js expects.
+function classBuildings() {
+  _classBuildings ||= Object.entries(state.data.buildings || {})
+    .filter(([code, b]) => b.lat != null && b.lng != null && state.roomsByBuilding.has(code))
+    .map(([code, b]) => ({ code, lat: b.lat, lng: b.lng, polygon: b.polygon }));
+  return _classBuildings;
+}
+
+function matchingRooms(code, date) {
+  const out = [];
+  for (const r of state.roomsByBuilding.get(code) || []) {
+    const s = roomStatus(r, date);
+    if (s.free && passes(s)) out.push({ r, s });
+  }
+  return out;
+}
+
+let nearbyShown = []; // building codes in the list on screen, for fitting the map around them
+
+function nearbyView(date) {
+  const found = new Map();
+  const list = nearestBuildings(state.nearby, classBuildings(), {
+    keep: (code) => { const m = matchingRooms(code, date); found.set(code, m); return m.length > 0; },
+  });
+  nearbyShown = list.map((x) => x.code);
+  const dur = state.minFree !== 'all' && state.minFree > 0 ? ` for ${fmtDuration(state.minFree)}+` : '';
+  const when = state.live ? ' now' : ` at ${formatMinutes(state.minutes)}`;
+  const out = [
+    h('h2', { class: 'panel-title' }, 'Near you'),
+    h('p', { class: 'panel-sub' }, `Closest buildings with a room free${when}${dur}`),
+  ];
+  if (!list.length) {
+    out.push(h('p', { class: 'empty' }, dur
+      ? 'No rooms nearby are free that long at this time. Try a shorter time under Filters.'
+      : 'No rooms nearby are free at this time.'));
+    return out;
+  }
+  out.push(h('ul', { class: 'near' }, list.map(({ code, m }) => {
+    const rooms = found.get(code);
+    // The room free the longest (rest of the day beats any end time); room-number order breaks ties.
+    const left = (x) => (x.s.minsFree == null ? Infinity : x.s.minsFree);
+    const best = rooms.slice().sort((a, c) => left(c) - left(a) || a.r.room.localeCompare(c.r.room, 'en', { numeric: true }))[0];
+    const name = state.data.buildings[code]?.name || FALLBACK_BUILDING_NAMES[code] || '';
+    const bestText = best.s.until == null ? `${best.r.id} rest of day` : `${best.r.id} until ${formatMinutes(best.s.until)}`;
+    return h('li', null, h('button', { type: 'button', class: 'near-row', onclick: () => selectBuilding(code, { pan: true }) },
+      h('span', { class: 'near-head' },
+        h('span', { class: 'near-name' }, h('b', null, code), name && name !== code ? ` ${name}` : ''),
+        h('span', { class: 'near-walk' }, walkLabel(m))),
+      h('span', { class: 'near-detail' }, `${rooms.length} free · ${bestText}`)));
+  })));
+  return out;
+}
+
+// Fit the map around you and the listed buildings, in the part of the map not under the sheet.
+function fitNearby() {
+  if (!state.nearby || !map) return;
+  const pts = [state.nearby];
+  for (const code of nearbyShown) {
+    const b = state.data.buildings[code];
+    if (b.polygon?.length) pts.push(...b.polygon.map(([lng, lat]) => [lat, lng]));
+    else pts.push([b.lat, b.lng]);
+  }
+  const animate = !reducedMotion();
+  if (pts.length === 1) map.setView(centerFor(state.nearby, 17), 17, { animate });
+  else map.fitBounds(L.latLngBounds(pts), { paddingTopLeft: [40, 40], paddingBottomRight: [40, 40 + sheetCover()], maxZoom: 18, animate });
+  mapMoved = true;
+}
+
+function showNearby(here) {
+  state.nearby = here;
+  state.selected = null;
+  state.highlightRoom = null;
+  layers?.clearLibrary();
+  render();
+  fitNearby();
+  $('panel').scrollTop = 0;
+}
+
+function backToNearby() {
+  state.selected = null;
+  render();
+  fitNearby();
+  $('panel').scrollTop = 0;
+  $('panel').focus({ preventScroll: true });
 }
 
 /* ---------- selection ---------- */

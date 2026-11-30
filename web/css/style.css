@@ -167,6 +167,25 @@ a { color: inherit; }
 .linkish:hover { color: var(--ink); text-decoration-color: currentColor; }
 .empty { padding: 0.8rem 0; color: var(--ink-2); }
 
+/* ---- "Near you" list (after Locate me, on campus) ---- */
+.panel-title-wrap { min-width: 0; }
+.back-link {
+  display: inline-flex; align-items: center; min-height: 32px; margin: -0.35rem 0 0.1rem; padding: 0; border: 0; background: none;
+  font-size: 0.84rem; color: var(--ink-2);
+}
+.back-link:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
+.near { display: grid; border-top: 1px solid var(--line); }
+.near-row {
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.1rem; width: 100%; min-width: 0; min-height: 44px; padding: 0.6rem 0.75rem; text-align: left;
+  border: 0; border-bottom: 1px solid var(--line); background: none;
+}
+.near-row:hover { background: var(--soft); }
+.near-head { display: flex; min-width: 0; align-items: baseline; justify-content: space-between; gap: 0.75rem; }
+.near-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 1rem; }
+.near-name b { font-weight: 700; }
+.near-walk { flex: none; font-size: 0.84rem; color: var(--ink-2); }
+.near-detail { font-size: 0.84rem; color: var(--free); }
+
 /* ---- room list ---- */
 .axis { position: relative; height: 1rem; margin: 0.2rem 0.75rem 0.1rem; font-size: 0.68rem; color: var(--ink-3); }
 .axis span { position: absolute; transform: translateX(-50%); }
@@ -412,6 +431,7 @@ a { color: inherit; }
   }
   .panel-title { padding-top: 0.15rem; }
   .panel-close { width: 44px; height: 44px; margin: -0.35rem -0.75rem 0 0; }
+  .back-link { min-height: 44px; margin: -0.6rem 0 -0.2rem; }
   .photo-close { width: 44px; height: 44px; margin: -0.4rem -0.6rem 0 0; }
   .foot { padding: 0.35rem 0.75rem; }
 }
