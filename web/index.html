@@ -12,13 +12,13 @@
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css"
         integrity="sha512-h9FcoyWjHcOcmEVkxOfTLnmZFWIH0iZhZT1H2TbOq55xssQGEJHEaIm+PgoUaZbRvQTNTluNOEfb1ZRy6D3BOw=="
         crossorigin="anonymous" referrerpolicy="no-referrer">
-  <link rel="stylesheet" href="css/style.css?v=min1">
+  <link rel="stylesheet" href="css/style.css?v=simple1">
   <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"
           integrity="sha512-puJW3E/qXDqYp9IfhAI54BJEaWIfloJ7JWs7OeD5i6ruC9JZL1gERT1wjtwXFlh7CjE7ZJ+/vcRZRkIYIb6p4g=="
           crossorigin="anonymous" referrerpolicy="no-referrer"></script>
-  <script type="module" src="js/app.js?v=min1"></script>
+  <script type="module" src="js/app.js?v=simple1"></script>
 </head>
-<body data-view="map">
+<body>
   <div id="demo-banner" class="demo-banner" role="alert" hidden>
     <strong>Demo data</strong> <span>&mdash; not real availability.</span> <span class="wide-only">Every room and class below is made up.</span>
   </div>
@@ -26,37 +26,22 @@
   <header class="top">
     <h1 class="brand"><a href="./">Waterloo Lecture Halls</a></h1>
 
+    <div class="when" role="group" aria-label="Time">
+      <button type="button" id="now-btn" class="now" aria-pressed="true">Now</button>
+      <label for="time-in" class="sr-only">Time today (Toronto time)</label>
+      <input type="time" id="time-in" step="300">
+    </div>
+
     <div class="search" role="search">
       <label for="q" class="sr-only">Search buildings and rooms</label>
-      <input id="q" type="search" placeholder="Search a building or room (e.g. MC 2065)" autocomplete="off"
+      <input id="q" type="search" placeholder="Search building or room" autocomplete="off"
              role="combobox" aria-expanded="false" aria-controls="q-results" aria-autocomplete="list">
       <ul id="q-results" class="results" role="listbox" hidden></ul>
     </div>
 
-    <nav class="views" role="group" aria-label="View">
-      <button type="button" data-view="map" aria-pressed="true">Map</button>
-      <button type="button" data-view="list" aria-pressed="false" id="view-list">Free rooms now</button>
-    </nav>
-  </header>
+    <button type="button" id="filters-btn" class="filters-btn" aria-expanded="false" aria-controls="filters">Filters</button>
 
-  <section class="when" aria-label="Time and filters">
-    <div class="clock">
-      <output id="when-label" class="clock-time" aria-live="polite">--</output>
-      <span id="when-sub" class="clock-sub">Toronto time</span>
-    </div>
-    <button type="button" id="time-toggle" class="time-toggle" aria-expanded="false" aria-controls="pick">Change time</button>
-
-    <div class="pick" id="pick">
-      <button type="button" id="now-btn" class="now" aria-pressed="true">Now</button>
-      <label class="field"><span>Day</span><input type="date" id="date-in"></label>
-      <label class="field"><span>Time</span><input type="time" id="time-in" step="300"></label>
-      <label class="field slider"><span>Time of day</span>
-        <input type="range" id="slider" min="420" max="1320" step="10" aria-describedby="slider-scale">
-        <span class="scale" id="slider-scale" aria-hidden="true"><i>7</i><i>10</i><i>13</i><i>16</i><i>19</i><i>22</i></span>
-      </label>
-    </div>
-
-    <div class="filters">
+    <div id="filters" class="filters" role="group" aria-label="Filters" hidden>
       <fieldset class="filter">
         <legend>Show</legend>
         <label><input type="radio" name="minfree" value="all" checked><span>All</span></label>
@@ -65,24 +50,23 @@
         <label><input type="radio" name="minfree" value="60"><span>1 h+</span></label>
         <label><input type="radio" name="minfree" value="120"><span>2 h+</span></label>
       </fieldset>
-      <div class="layerbar">
-        <fieldset class="filter" id="layer-toggles">
-          <legend>Map</legend>
-          <label><input type="checkbox" id="layer-libs"><span>Libraries</span></label>
-          <label><input type="checkbox" id="layer-spots"><span>Study spots</span></label>
-        </fieldset>
-        <fieldset class="filter" id="spot-tags" hidden>
-          <legend>Spot tags</legend>
-        </fieldset>
-        <p id="layer-status" class="layer-status" role="status"></p>
-      </div>
+      <fieldset class="filter" id="layer-toggles">
+        <legend>Map</legend>
+        <label><input type="checkbox" id="layer-libs"><span>Libraries</span></label>
+        <label><input type="checkbox" id="layer-spots"><span>Study spots</span></label>
+      </fieldset>
+      <fieldset class="filter" id="spot-tags" hidden>
+        <legend>Spot tags</legend>
+      </fieldset>
+      <p id="layer-status" class="layer-status" role="status"></p>
     </div>
-    <p id="when-note" class="note" hidden></p>
-  </section>
+  </header>
+
+  <p id="when-note" class="note" hidden></p>
 
   <main class="stage">
-    <aside id="panel" class="panel" aria-label="Rooms" tabindex="-1"></aside>
-    <div id="map" class="map" role="region" aria-label="Campus map. The same information is available in the Free rooms list."></div>
+    <div id="map" class="map" role="region" aria-label="Campus map. Every building can also be opened with the search box."></div>
+    <aside id="panel" class="panel" aria-label="Rooms" tabindex="-1" hidden></aside>
   </main>
 
   <footer class="foot">
@@ -94,5 +78,6 @@
   </footer>
 
   <noscript><p class="note" style="padding:1rem">This page needs JavaScript to show the map.</p></noscript>
+  <!-- Cloudflare Web Analytics --><script type='module' src='https://static.cloudflareinsights.com/beacon.min.js' data-cf-beacon='{"token": "441887567d6b4b18b1f670b1a7c4def2"}'></script><!-- End Cloudflare Web Analytics -->
 </body>
 </html>

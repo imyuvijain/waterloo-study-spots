@@ -1,7 +1,7 @@
 import {
-  torontoParts, busyNow, nextBusy, freeForMinutes, formatMinutes, summarizeByBuilding,
+  torontoParts, busyNow, nextBusy, freeForMinutes, formatMinutes,
 } from './availability.js';
-import { initLayers } from './layers.js';
+import { initLayers } from './layers.js?v=simple1';
 import { cleanManifest, photosFor, stepIndex } from './photos.js';
 import { cleanSizes, capacityLabel, CAPACITY_NOTE } from './capacity.js';
 import { FALLBACK_BUILDING_NAMES } from './studyspots.js';
@@ -12,7 +12,6 @@ const MAP_ZOOM = 16;
 const CAMPUS_RADIUS_KM = 3; // buildings farther than this from the median building are "away from campus"
 const CORE_RADIUS_KM = 1; // the initial view fits buildings within this distance of the median building
 const STRIP_START = 7 * 60, STRIP_END = 22 * 60;
-const LIST_CAP = 150;
 const COLOR_NONE = [232, 234, 236], COLOR_ALL = [30, 122, 79];
 const DAY_NAMES = ['', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -22,14 +21,12 @@ const state = {
   data: null,
   rooms: [],
   roomsByBuilding: new Map(),
-  live: true,
+  live: true, // false once a later time is picked; the date is always today
   dateStr: null,
   minutes: 0,
   minFree: 'all', // 'all' | 0 | 30 | 60 | 120
-  view: 'map',
   selected: null, // building code
   highlightRoom: null,
-  listShown: LIST_CAP,
   photos: new Map(), // room id -> { views, thumb }, from data/room_photos.json (optional)
   sizes: new Map(), // room id -> estimated seats, from data/room_sizes.json (optional)
 };
@@ -212,6 +209,8 @@ function initMap() {
   }
 
   fitCampus();
+  addLocateControl();
+  addLegend();
   const sync = () => {
     $('map').classList.toggle('zoom-far', map.getZoom() < 15);
     $('map').classList.toggle('zoom-near', map.getZoom() >= 17);
@@ -225,6 +224,61 @@ function initMap() {
     clearTimeout(rt);
     rt = setTimeout(() => { map.invalidateSize(); if (!mapMoved) fitCampus(); }, 150);
   });
+}
+
+/* ---------- "locate me" (asks for location only when the button is pressed) ---------- */
+const LOCATE_SVG = '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="4.5" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="8" cy="8" r="1.5" fill="currentColor"/><path d="M8 0.5v2.5M8 13v2.5M0.5 8h2.5M13 8h2.5" stroke="currentColor" stroke-width="1.5"/></svg>';
+
+function addLocateControl() {
+  let me = null, msgTimer;
+  const box = L.DomUtil.create('div', 'locate');
+  const btn = L.DomUtil.create('a', 'locate-btn', L.DomUtil.create('div', 'leaflet-bar', box));
+  btn.href = '#';
+  btn.setAttribute('role', 'button');
+  btn.setAttribute('aria-label', 'Show my location');
+  btn.title = 'Show my location';
+  btn.innerHTML = LOCATE_SVG;
+  const msg = L.DomUtil.create('p', 'locate-msg', box);
+  msg.setAttribute('role', 'status');
+  const say = (text, ms = 5000) => {
+    clearTimeout(msgTimer);
+    msg.textContent = text;
+    if (text && ms) msgTimer = setTimeout(() => { msg.textContent = ''; }, ms);
+  };
+  L.DomEvent.disableClickPropagation(box);
+  L.DomEvent.on(btn, 'click', (e) => {
+    L.DomEvent.preventDefault(e);
+    if (btn.classList.contains('busy')) return;
+    btn.classList.add('busy');
+    say('Finding your location', 0);
+    map.locate({ setView: false, enableHighAccuracy: true, timeout: 10000, maximumAge: 30000 });
+  });
+  map.on('locationfound', (e) => {
+    btn.classList.remove('busy');
+    me?.remove();
+    me = L.layerGroup([
+      L.circle(e.latlng, { radius: e.accuracy, weight: 1, color: '#1a5fd0', fillColor: '#1a5fd0', fillOpacity: 0.08, interactive: false }),
+      L.circleMarker(e.latlng, { radius: 6, weight: 2, color: '#fff', fillColor: '#1a5fd0', fillOpacity: 1, interactive: false }),
+    ]).addTo(map);
+    map.setView(e.latlng, Math.max(map.getZoom(), 17), { animate: !reducedMotion() });
+    mapMoved = true;
+    const km = campusCenter ? kmBetween([campusCenter.lat, campusCenter.lng], [e.latlng.lat, e.latlng.lng]) : 0;
+    say(km > CAMPUS_RADIUS_KM ? `You're about ${Math.round(km)} km from campus.` : '');
+  });
+  map.on('locationerror', (e) => {
+    btn.classList.remove('busy');
+    say(e.code === 1 ? 'Location is blocked for this site.' : "Couldn't find your location.");
+  });
+  const Ctl = L.Control.extend({ options: { position: 'topleft' }, onAdd: () => box });
+  new Ctl().addTo(map);
+}
+
+function addLegend() {
+  const Ctl = L.Control.extend({
+    options: { position: 'bottomleft' },
+    onAdd: () => h('p', { class: 'map-legend' }, 'Greener = more rooms free. Labels show free/total.'),
+  });
+  new Ctl().addTo(map);
 }
 
 function updateMap() {
@@ -296,8 +350,7 @@ function photoButton(room) {
     type: 'button', class: 'room-photo', 'aria-label': `View photos of ${room.id}`,
     onclick: (e) => { e.stopPropagation(); openPhotos(room, btn); },
     onkeydown: (e) => e.stopPropagation(), // keep Enter/Space on the button from triggering the row
-  }, h('img', { src: p.thumb, alt: '', loading: 'lazy', decoding: 'async' }),
-  p.views.length > 1 ? h('span', { class: 'room-photo-n', 'aria-hidden': 'true' }, String(p.views.length)) : null);
+  }, h('img', { src: p.thumb, alt: '', loading: 'lazy', decoding: 'async' }));
   return btn;
 }
 
@@ -339,7 +392,7 @@ function openPhotos(room, opener) {
 }
 
 /* ---------- room row ---------- */
-function roomRow(room, status, ctx, { showBuilding = false } = {}) {
+function roomRow(room, status, ctx) {
   const free = status.free;
   let detail;
   if (free) {
@@ -350,18 +403,14 @@ function roomRow(room, status, ctx, { showBuilding = false } = {}) {
   }
   const li = h('li', { class: `room ${free ? 'is-free' : 'is-busy'}`, 'data-room': room.id },
     h('div', { class: 'room-head' },
-      h('span', { class: 'room-id' }, showBuilding ? room.id : room.room, capacityTag(room)),
-      h('span', { class: 'badge' }, h('span', { class: 'badge-ico', 'aria-hidden': 'true' }, free ? '✓' : '■'), free ? 'Free' : 'Busy'),
+      h('span', { class: 'room-id' }, room.room, capacityTag(room)),
+      h('span', { class: 'badge' }, free ? 'Free' : 'Busy'),
     ),
     h('p', { class: 'room-detail' }, detail),
     !free && status.busy?.label ? h('p', { class: 'room-class' }, `In class: ${status.busy.label}`) : null,
     free && status.next?.label ? h('p', { class: 'room-class' }, `Next: ${status.next.label} at ${formatMinutes(status.next.start)}`) : null,
     strip(room, ctx.dateStr, ctx.weekday, ctx.minutes),
   );
-  if (showBuilding) {
-    const b = state.data.buildings[room.building];
-    li.insertBefore(h('p', { class: 'room-bldg' }, b?.name || room.building), li.children[1]);
-  }
   const photo = photoButton(room);
   if (photo) { li.classList.add('has-photo'); li.append(photo); }
   return li;
@@ -379,24 +428,21 @@ function axis() {
   return el;
 }
 
-/* ---------- panel ---------- */
+/* ---------- panel (only shown while a building or library is open) ---------- */
 function renderPanel() {
   const panel = $('panel');
   const date = currentDate();
   const parts = torontoParts(date);
   const ctx = { dateStr: parts.dateStr, weekday: parts.weekday, minutes: parts.minutes };
-  const kids = [];
-
-  if (state.view === 'list') {
-    kids.push(...listView(date, ctx));
-  } else if (layers?.selectedLibrary()) {
-    kids.push(...layers.libraryView());
-  } else if (state.selected) {
-    kids.push(...buildingView(date, ctx));
-  } else {
-    kids.push(...overviewView(date), ...(layers?.overviewSections() || []));
-  }
-  panel.replaceChildren(...kids.filter(Boolean));
+  let kids = [];
+  if (layers?.selectedLibrary()) kids = layers.libraryView();
+  else if (state.selected) kids = buildingView(date, ctx);
+  if (!kids.length) { panel.replaceChildren(); return; }
+  const [title, ...rest] = kids.filter(Boolean);
+  panel.replaceChildren(
+    h('div', { class: 'panel-head' }, title,
+      h('button', { type: 'button', class: 'panel-close', 'aria-label': 'Close', title: 'Close', onclick: closePanel }, '×')),
+    ...rest);
 
   if (state.highlightRoom) {
     const row = [...panel.querySelectorAll('.room')].find((n) => n.dataset.room === state.highlightRoom);
@@ -412,41 +458,26 @@ function reducedMotion() {
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
-function overviewView(date) {
-  const sum = summarizeByBuilding(state.rooms, date);
-  let free = 0, total = 0;
-  for (const s of Object.values(sum)) { free += s.free; total += s.total; }
-  return [
-    h('h2', { class: 'panel-title' }, `${free} of ${total} rooms free`),
-    h('p', { class: 'panel-sub' }, 'Select a building on the map, or search. Darker green means more of its rooms are free.'),
-    legend(),
-    h('button', { type: 'button', class: 'linkish', onclick: () => setView('list') }, 'See all free rooms'),
-    offCampusList(sum),
-  ];
+function closePanel() {
+  const hadFocus = $('panel').contains(document.activeElement);
+  state.selected = null;
+  layers?.clearLibrary();
+  render();
+  if (hadFocus) $('map').focus({ preventScroll: true });
 }
 
-function offCampusList(sum) {
-  if (!offCampus.size) return null;
-  const items = [...offCampus].sort((a, b) => a[1] - b[1]).map(([code, km]) => {
-    const b = state.data.buildings[code], s = sum[code] || { free: 0, total: 0 };
-    return h('li', null, h('button', {
-      type: 'button', class: 'off-btn', onclick: () => selectBuilding(code, { pan: true }),
-    }, h('b', null, code), ` ${b.name || ''}`, h('span', { class: 'off-n' }, `${s.free}/${s.total} free, ${Math.round(km)} km away`)));
-  });
-  return h('section', { class: 'offcampus', 'aria-label': 'Buildings away from the main campus' },
-    h('h3', null, 'Away from the main campus'),
-    h('p', null, 'These are not on the map view above; pick one to jump there.'),
-    h('ul', null, items));
-}
-
-function legend() {
-  const g = h('div', { class: 'legend' },
-    h('div', { class: 'legend-bar', 'aria-hidden': 'true' }),
-    h('div', { class: 'legend-lbl' }, h('span', null, 'None free (dashed outline)'), h('span', null, 'All free')),
-    h('p', { class: 'legend-note' }, 'Each building also shows its count, free rooms over total rooms. Rooms with no scheduled classes at all are not listed.'),
-  );
-  g.querySelector('.legend-bar').style.background = `linear-gradient(90deg, ${lerpColor(0)}, ${lerpColor(1)})`;
-  return g;
+// Show or hide the panel. The map is resized without panning, so what is on screen stays put;
+// if the selected building ends up under the panel, pan to it.
+function syncPanel() {
+  const open = !!(state.selected || layers?.selectedLibrary());
+  const panel = $('panel');
+  if (panel.hidden === !open) return;
+  panel.hidden = !open;
+  document.body.classList.toggle('has-panel', open);
+  if (!map) return;
+  map.invalidateSize({ pan: false });
+  const ll = !open ? null : state.selected ? bLayers.get(state.selected)?.label.getLatLng() : layers?.selectedLibLatLng();
+  if (ll && !map.getBounds().pad(-0.1).contains(ll)) map.panTo(ll, { animate: !reducedMotion() });
 }
 
 function buildingView(date, ctx) {
@@ -459,7 +490,6 @@ function buildingView(date, ctx) {
   const freeCount = rows.filter((x) => x.s.free).length;
   const shown = rows.filter((x) => passes(x.s));
   const out = [
-    h('button', { type: 'button', class: 'back', onclick: () => selectBuilding(null) }, '← All buildings'),
     h('h2', { class: 'panel-title' }, h('span', { class: 'code' }, code), bName && bName !== code ? ` ${bName}` : ''),
     h('p', { class: 'panel-sub' }, rows.length
       ? `${freeCount} of ${rows.length} rooms free${state.minFree !== 'all' && state.minFree > 0 ? `; ${shown.length} free for ${fmtDuration(state.minFree)}+` : ''}`
@@ -472,54 +502,14 @@ function buildingView(date, ctx) {
   if (!rows.length) {
     // nothing to list: the study spots above are the useful part
   } else if (!shown.length) {
-    out.push(h('p', { class: 'empty' }, 'No rooms match this filter at this time. Try "All rooms" or a different time.'));
+    out.push(h('p', { class: 'empty' }, 'No rooms match this filter at this time. Try "All" under Filters, or a different time.'));
   } else {
     out.push(axis(), h('ul', { class: 'rooms' }, shown.map(({ r, s }) => roomRow(r, s, ctx))));
   }
   return out;
 }
 
-function listView(date, ctx) {
-  const rows = [];
-  for (const r of state.rooms) {
-    const s = roomStatus(r, date);
-    if (!s.free) continue;
-    if (state.minFree !== 'all' && state.minFree > 0 && !passes(s)) continue;
-    rows.push({ r, s });
-  }
-  rows.sort((a, b) => {
-    const am = a.s.minsFree === null ? Infinity : a.s.minsFree;
-    const bm = b.s.minsFree === null ? Infinity : b.s.minsFree;
-    return bm - am || a.r.id.localeCompare(b.r.id, 'en', { numeric: true });
-  });
-  const title = state.live ? 'Free rooms now' : `Free rooms at ${prettyDay(ctx.dateStr)}, ${formatMinutes(ctx.minutes)}`;
-  const out = [
-    h('h2', { class: 'panel-title' }, title),
-    h('p', { class: 'panel-sub' }, `${rows.length} rooms, longest free stretch first.`),
-  ];
-  if (!rows.length) {
-    out.push(h('p', { class: 'empty' }, 'No free rooms match. Try a shorter minimum or another time.'));
-    return out;
-  }
-  const part = rows.slice(0, state.listShown);
-  out.push(axis(), h('ul', { class: 'rooms' }, part.map(({ r, s }) => {
-    const li = roomRow(r, s, ctx, { showBuilding: true });
-    li.classList.add('clickable');
-    li.tabIndex = 0;
-    const go = () => { setView('map'); selectBuilding(r.building, { pan: true, room: r.id }); };
-    li.addEventListener('click', go);
-    li.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } });
-    if (!li.classList.contains('has-photo')) li.setAttribute('role', 'button'); // a photo button inside a role=button row would nest controls
-    return li;
-  })));
-  if (rows.length > part.length) {
-    out.push(h('button', { type: 'button', class: 'more', onclick: () => { state.listShown += LIST_CAP; renderPanel(); } },
-      `Show ${Math.min(LIST_CAP, rows.length - part.length)} more (${rows.length - part.length} left)`));
-  }
-  return out;
-}
-
-/* ---------- selection + view ---------- */
+/* ---------- selection ---------- */
 function panTo(latlng, far) {
   if (far) map.setView(latlng, 17, { animate: false });
   else map.flyTo(latlng, Math.max(map.getZoom(), 17), { animate: !reducedMotion(), duration: 0.6 });
@@ -534,28 +524,14 @@ function selectBuilding(code, opts = {}) {
     // Study spots load the first time a building is opened (a same-site file, not the live feed).
     if (layers && !layers.spotsLoaded()) layers.ensureSpots().then((ok) => { if (ok && state.selected === code) render({ keepFocus: true }); });
   }
-  if (code && state.view !== 'map') setView('map', { keepSelection: true });
+  if (!code && campusBounds && !map.getBounds().intersects(campusBounds)) fitCampus();
+  render();
   if (code && opts.pan) {
     const l = bLayers.get(code);
     const ll = l ? l.label.getLatLng() : (layers?.spotCoords(code) ? L.latLng(layers.spotCoords(code)) : null);
     if (ll) panTo(ll, offCampus.has(code));
   }
-  if (!code && campusBounds && !map.getBounds().intersects(campusBounds)) fitCampus();
-  render();
   if (opts.openSpots) $('panel').scrollTop = 0;
-  if (code && window.matchMedia('(max-width: 819px)').matches) {
-    $('panel').scrollIntoView({ block: 'start', behavior: reducedMotion() ? 'auto' : 'smooth' });
-  }
-}
-
-function setView(view, opts = {}) {
-  state.view = view;
-  state.listShown = LIST_CAP;
-  document.body.dataset.view = view;
-  document.querySelectorAll('.views button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.view === view)));
-  if (view === 'map') setTimeout(() => { if (!map) return; map.invalidateSize(); if (!mapMoved) fitCampus(); }, 0);
-  if (!opts.keepSelection && view === 'list') { /* selection kept but hidden */ }
-  render();
 }
 
 /* ---------- search ---------- */
@@ -614,31 +590,36 @@ function initSearch() {
   q.addEventListener('blur', close);
 }
 
-/* ---------- time controls ---------- */
+/* ---------- time + filter controls ---------- */
+function setFiltersOpen(open) {
+  $('filters').hidden = !open;
+  $('filters-btn').setAttribute('aria-expanded', String(open));
+}
+
 function initControls() {
-  const dateIn = $('date-in'), timeIn = $('time-in'), slider = $('slider'), nowBtn = $('now-btn');
-  const toCustom = () => { state.live = false; };
-  dateIn.addEventListener('change', () => { if (!dateIn.value) return; toCustom(); state.dateStr = dateIn.value; render(); });
+  const timeIn = $('time-in');
   timeIn.addEventListener('change', () => {
     if (!timeIn.value) return;
-    toCustom();
+    state.live = false;
     const [hh, mm] = timeIn.value.split(':').map(Number);
     state.minutes = hh * 60 + mm;
     render();
   });
-  slider.addEventListener('input', () => { toCustom(); state.minutes = Number(slider.value); render(); });
-  const tt = $('time-toggle');
-  tt.addEventListener('click', () => {
-    const open = document.querySelector('.when').classList.toggle('open');
-    tt.setAttribute('aria-expanded', String(open));
-  });
-  nowBtn.addEventListener('click', () => { state.live = true; syncFromNow(); render(); });
+  $('now-btn').addEventListener('click', () => { state.live = true; render(); });
   document.querySelectorAll('input[name="minfree"]').forEach((r) => r.addEventListener('change', () => {
     state.minFree = r.value === 'all' ? 'all' : Number(r.value);
-    state.listShown = LIST_CAP;
     render();
   }));
-  document.querySelectorAll('.views button').forEach((b) => b.addEventListener('click', () => setView(b.dataset.view)));
+
+  const fBtn = $('filters-btn'), fBox = $('filters');
+  fBtn.addEventListener('click', () => setFiltersOpen(fBox.hidden));
+  document.addEventListener('click', (e) => {
+    if (!fBox.hidden && !fBox.contains(e.target) && !fBtn.contains(e.target)) setFiltersOpen(false);
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || e.target.closest?.('dialog') || e.target === $('q')) return;
+    if (!fBox.hidden) { setFiltersOpen(false); fBtn.focus(); } else if (!$('panel').hidden) closePanel();
+  });
 }
 
 // The regular class period: the most common start and end dates in the data (a few special sections
@@ -664,20 +645,18 @@ function classRange() {
 
 function renderControls() {
   if (state.live) syncFromNow();
-  const dateIn = $('date-in'), timeIn = $('time-in'), slider = $('slider');
-  if (document.activeElement !== dateIn) dateIn.value = state.dateStr;
+  else state.dateStr = torontoParts(new Date()).dateStr; // a picked time is always today
+  const timeIn = $('time-in');
   if (document.activeElement !== timeIn) timeIn.value = formatMinutes(state.minutes);
-  if (document.activeElement !== slider) slider.value = String(Math.min(Math.max(state.minutes, +slider.min), +slider.max));
   $('now-btn').setAttribute('aria-pressed', String(state.live));
-  $('when-label').textContent = `${prettyDay(state.dateStr)}, ${formatMinutes(state.minutes)}`;
-  $('when-sub').textContent = state.live ? 'Now, Toronto time' : 'Chosen time, Toronto time';
-  $('view-list').textContent = state.live ? 'Free rooms now' : 'Free rooms then';
+
+  const nFilters = (state.minFree !== 'all') + $('layer-libs').checked + $('layer-spots').checked;
+  $('filters-btn').textContent = nFilters ? `Filters (${nFilters})` : 'Filters';
 
   const notes = [];
-  const d = state.data;
   const rng = classRange();
   if (rng && (state.dateStr < rng[0] || state.dateStr > rng[1])) {
-    notes.push(`This day is outside the regular class period (${prettyDay(rng[0])} to ${prettyDay(rng[1])}), so few or no classes are scheduled and most rooms show as free.`);
+    notes.push(`Outside the class period (${prettyDay(rng[0])} to ${prettyDay(rng[1])}), so most rooms show as free.`);
   }
   if (state.minutes < 7 * 60 || state.minutes >= 22 * 60) notes.push('Outside usual class hours; buildings may be locked.');
   const note = $('when-note');
@@ -697,6 +676,7 @@ function render({ keepFocus = false } = {}) {
   updateMap();
   layers?.update();
   renderPanel();
+  syncPanel();
   if (idx >= 0) focusables(panel)[idx]?.focus({ preventScroll: true });
 }
 
@@ -705,6 +685,7 @@ async function boot() {
   try {
     state.data = await loadData();
   } catch (e) {
+    $('panel').hidden = false;
     $('panel').replaceChildren(h('h2', { class: 'panel-title' }, 'Could not load room data'),
       h('p', { class: 'empty' }, `${e.message}. Run scripts/build_site_data.py or scripts/make_demo_rooms.py, then reload.`));
     return;
@@ -729,11 +710,9 @@ async function boot() {
     classRange,
     loadJson,
     render,
-    setView,
     selectBuilding,
     panTo,
     isOffCampus: (code) => offCampus.has(code),
-    reducedMotion,
   });
   render();
   // Markers' DOM elements exist after first add; paint labels again once Leaflet has laid them out.

@@ -294,14 +294,10 @@ export function initLayers(ctx) {
     selectedLib = id;
     ctx.state.selected = null;
     ctx.state.highlightRoom = null;
-    if (ctx.state.view !== 'map') ctx.setView('map', { keepSelection: true });
     const entry = libMarkers.get(id);
     if (opts.pan && entry) ctx.panTo(entry.marker.getLatLng(), ctx.isOffCampus(entry.lib.building));
     ctx.render();
     $('panel').scrollTop = 0;
-    if (window.matchMedia('(max-width: 819px)').matches) {
-      $('panel').scrollIntoView({ block: 'start', behavior: ctx.reducedMotion() ? 'auto' : 'smooth' });
-    }
   }
 
   /* ---------- panel pieces ---------- */
@@ -315,20 +311,20 @@ export function initLayers(ctx) {
     return m;
   }
 
-  function busyBlock(lib, info, { compact = false } = {}) {
+  function busyBlock(lib, info) {
     const b = info.busy;
     if (b.kind === 'live') {
       return h('div', { class: 'busy is-live' },
         h('p', { class: 'busy-main' }, h('span', { class: 'dot', 'aria-hidden': 'true' }), busynessText(b)),
-        compact ? null : meter(b.pct, 'live', `${Math.round(b.pct)} percent busy, live`),
-        compact || b.people == null || b.capacity == null ? null
+        meter(b.pct, 'live', `${Math.round(b.pct)} percent busy, live`),
+        b.people == null || b.capacity == null ? null
           : h('p', { class: 'busy-sub' }, `About ${b.people} of ${b.capacity} seats counted by Waitz sensors. Updated ${formatMinutes(torontoParts(new Date(b.at)).minutes)} Toronto time.`));
     }
     if (b.kind === 'estimate') {
       return h('div', { class: 'busy is-est' },
         h('p', { class: 'busy-main' }, busynessText(b)),
-        compact ? null : meter(b.value * 100, 'est', `Estimate, not live: typically ${TIER_WORD[b.tier]}`),
-        compact ? null : h('p', { class: 'busy-sub' }, REASON_TEXT[b.reason], ' This is a hand-built pattern by hour and week of term, not measured, and can be well off.'));
+        meter(b.value * 100, 'est', `Estimate, not live: typically ${TIER_WORD[b.tier]}`),
+        h('p', { class: 'busy-sub' }, REASON_TEXT[b.reason], ' This is a hand-built pattern by hour and week of term, not measured, and can be well off.'));
     }
     return h('div', { class: 'busy is-none' }, h('p', { class: 'busy-main' }, busynessText(b)));
   }
@@ -375,12 +371,11 @@ export function initLayers(ctx) {
   }
 
   function libraryView() {
-    const lib = libData.libraries.find((l) => l.id === selectedLib);
-    if (!lib) return overviewLibs();
+    const lib = libData?.libraries.find((l) => l.id === selectedLib);
+    if (!lib) return [];
     const info = libInfo(lib);
     const conflict = info.busy.kind === 'live' && info.status.state === 'closed';
     return [
-      h('button', { type: 'button', class: 'back', onclick: () => { selectedLib = null; ctx.render(); } }, '← All buildings'),
       h('h2', { class: 'panel-title' }, lib.name),
       h('p', { class: 'panel-sub' }, statusPill(info.status), ctx.state.live ? ' now' : ` at ${formatMinutes(info.parts.minutes)}`),
       conflict ? h('p', { class: 'far-note' }, 'Waitz reports this library as open, but the regular hours say closed. Extended hours may be in effect; check the official hours.') : null,
@@ -391,25 +386,6 @@ export function initLayers(ctx) {
         ? h('button', { type: 'button', class: 'linkish', onclick: () => ctx.selectBuilding(lib.building, { pan: false }) }, `Rooms in ${lib.building}`) : null,
       spotsHere(lib.building),
     ];
-  }
-
-  function overviewLibs() {
-    const items = libData.libraries.map((lib) => {
-      const info = libInfo(lib);
-      return h('li', null, h('button', { type: 'button', class: 'lib-btn', onclick: () => selectLibrary(lib.id, { pan: true }) },
-        h('b', null, lib.name),
-        h('span', { class: 'lib-line' }, statusPill(info.status)),
-        h('span', { class: 'lib-line' }, busyBlock(lib, info, { compact: true }))));
-    });
-    const live = feedStatus === 'ok' && feed;
-    return h('section', { class: 'layer-sec', 'aria-label': 'Libraries' },
-      h('h3', null, 'Libraries'),
-      h('p', { class: 'layer-note' },
-        ctx.state.live
-          ? (live ? 'Live busyness where the Waitz sensors cover a library; estimates elsewhere.' : 'Busyness shows as an estimate unless a live reading loads.')
-          : 'You picked a time other than now, so busyness is an estimate for that time, not live.'),
-      h('ul', { class: 'lib-list' }, items),
-      h('p', { class: 'credit' }, 'Live data: ', link('Waitz', WAITZ_PAGE), ', unofficial.'));
   }
 
   /* ---------- study spot rows ---------- */
@@ -427,40 +403,6 @@ export function initLayers(ctx) {
       official ? null : h('p', { class: 'spot-note' }, conf.help + '.'),
       h('p', { class: 'spot-src' }, link(`Source: ${sourceHost(s.source_url) || 'link'}`, s.source_url),
         s.source_note ? h('span', { class: 'spot-sn' }, ` ${s.source_note}`) : null));
-  }
-
-  function overviewSpots() {
-    const all = spotData;
-    const shown = visibleSpots();
-    const groups = groupByBuilding(shown);
-    const filtering = activeTags.size > 0;
-    const out = [h('h3', null, 'Study spots'),
-      h('p', { class: 'layer-note' }, filtering
-        ? `${shown.length} of ${all.length} spots match every tag you picked (${groups.size} building${groups.size === 1 ? '' : 's'}).`
-        : `${all.length} spots in ${groups.size} buildings. Use the tag chips above the map to narrow them.`)];
-    if (!shown.length) {
-      out.push(h('p', { class: 'empty' }, 'No spot has all of those tags. Turn a tag off to see more.'),
-        h('button', { type: 'button', class: 'linkish', onclick: () => { activeTags.clear(); document.querySelectorAll('#spot-tags input').forEach((i) => { i.checked = false; }); ctx.render(); } }, 'Clear tag filters'));
-    }
-    for (const [code, list] of groups) {
-      const key = `g:${code}`;
-      out.push(h('details', {
-        class: 'sgroup', open: openGroups.has(key) || filtering, 'data-code': code,
-        ontoggle: (e) => { if (e.target.open) openGroups.add(key); else openGroups.delete(key); },
-      },
-      h('summary', null, h('span', { class: 'sg-name' }, buildingName(code)), h('span', { class: 'sg-n' }, `${code}, ${list.length}`)),
-      h('ul', { class: 'spots' }, list.map(spotRow)),
-      h('button', { type: 'button', class: 'linkish', onclick: () => ctx.selectBuilding(code, { pan: true, openSpots: true }) }, 'Show on the map')));
-    }
-    return h('section', { class: 'layer-sec', 'aria-label': 'Study spots' }, ...out);
-  }
-
-  /** Overview sections for whichever layers are on. */
-  function overviewSections() {
-    const out = [];
-    if (on.libs && libData) out.push(overviewLibs());
-    if (on.spots && spotData) out.push(overviewSpots());
-    return out;
   }
 
   /** "Study spots in this building" for the building panel; null if there are none (or data not loaded yet). */
@@ -491,7 +433,6 @@ export function initLayers(ctx) {
 
   return {
     update,
-    overviewSections,
     libraryView,
     buildingSpots,
     wantSpotsOpen,
@@ -499,8 +440,7 @@ export function initLayers(ctx) {
     spotsLoaded: () => !!spotData,
     selectedLibrary: () => selectedLib,
     clearLibrary: () => { selectedLib = null; },
-    spotLatLng: (code) => spotMarkers.get(code)?.marker.getLatLng() || null,
+    selectedLibLatLng: () => libMarkers.get(selectedLib)?.marker.getLatLng() || null,
     spotCoords: (code) => { const s = spotData?.find((x) => x.building === code); return s ? [s.lat, s.lng] : null; },
-    isOn: () => ({ ...on }),
   };
 }

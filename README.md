@@ -10,15 +10,13 @@ Find a free lecture hall or classroom at the University of Waterloo. Pick a time
 
 - **Campus map.** Each building is shaded by the share of its rooms that are free and labelled with a count (e.g. `MC 28/28`).
 - **Room details.** Open a building to see each room's estimated seat count, a photo, how long it stays free, the next class, and a timeline of the day.
-- **Free rooms list.** Every free room on campus, with the longest free stretch first.
-- **Any time.** Pick a day and time, or drag the time-of-day slider. You can also show only rooms that are free for 30 min, 1 h or 2 h or more.
+- **Now or later today.** Leave it on "Now" or pick a time to see what's free then.
 - **Search.** Jump straight to a building or a room, e.g. `MC 2065`.
-- **Extra map layers.** Libraries (open hours and how busy they are) and curated study spots.
+- **Locate me.** Centre the map on where you are.
+- **Filters.** Show only rooms free for 30 min, 1 h or 2 h or more, and turn on extra layers: libraries (open hours and how busy they are) and curated study spots.
 - **Works on phones.**
 
-| Building view | Free rooms list |
-| --- | --- |
-| ![Rooms in the Mathematics & Computer building, with photos and free-until times](docs/screenshots/building.png) | ![List of all free rooms at the chosen time](docs/screenshots/free-rooms.png) |
+![Rooms in the Mathematics & Computer building, with photos and free-until times](docs/screenshots/building.png)
 
 <p align="center"><img src="docs/screenshots/mobile.png" alt="The site on a phone" width="320"></p>
 
