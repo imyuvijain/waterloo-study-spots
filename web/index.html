@@ -2,21 +2,22 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Waterloo Lecture Halls</title>
   <meta name="description" content="Which University of Waterloo lecture halls and classrooms are free right now, on a campus map.">
   <meta name="author" content="Yuvi Jain">
+  <meta name="theme-color" content="#ffffff">
   <meta property="og:title" content="Waterloo Lecture Halls">
   <meta property="og:description" content="Which University of Waterloo lecture halls and classrooms are free right now.">
   <meta property="og:type" content="website">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css"
         integrity="sha512-h9FcoyWjHcOcmEVkxOfTLnmZFWIH0iZhZT1H2TbOq55xssQGEJHEaIm+PgoUaZbRvQTNTluNOEfb1ZRy6D3BOw=="
         crossorigin="anonymous" referrerpolicy="no-referrer">
-  <link rel="stylesheet" href="css/style.css?v=simple1">
+  <link rel="stylesheet" href="css/style.css?v=mobile2">
   <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"
           integrity="sha512-puJW3E/qXDqYp9IfhAI54BJEaWIfloJ7JWs7OeD5i6ruC9JZL1gERT1wjtwXFlh7CjE7ZJ+/vcRZRkIYIb6p4g=="
           crossorigin="anonymous" referrerpolicy="no-referrer"></script>
-  <script type="module" src="js/app.js?v=simple1"></script>
+  <script type="module" src="js/app.js?v=mobile2"></script>
 </head>
 <body>
   <div id="demo-banner" class="demo-banner" role="alert" hidden>
@@ -34,7 +35,7 @@
 
     <div class="search" role="search">
       <label for="q" class="sr-only">Search buildings and rooms</label>
-      <input id="q" type="search" placeholder="Search building or room" autocomplete="off"
+      <input id="q" type="search" placeholder="Search building or room" autocomplete="off" enterkeyhint="search"
              role="combobox" aria-expanded="false" aria-controls="q-results" aria-autocomplete="list">
       <ul id="q-results" class="results" role="listbox" hidden></ul>
     </div>
@@ -42,6 +43,10 @@
     <button type="button" id="filters-btn" class="filters-btn" aria-expanded="false" aria-controls="filters">Filters</button>
 
     <div id="filters" class="filters" role="group" aria-label="Filters" hidden>
+      <div class="filters-head">
+        <span>Filters</span>
+        <button type="button" id="filters-done" class="filters-done">Done</button>
+      </div>
       <fieldset class="filter">
         <legend>Show</legend>
         <label><input type="radio" name="minfree" value="all" checked><span>All</span></label>
@@ -60,6 +65,7 @@
       </fieldset>
       <p id="layer-status" class="layer-status" role="status"></p>
     </div>
+    <div class="scrim" aria-hidden="true"></div>
   </header>
 
   <p id="when-note" class="note" hidden></p>

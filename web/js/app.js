@@ -5,6 +5,7 @@ import { initLayers } from './layers.js?v=simple1';
 import { cleanManifest, photosFor, stepIndex } from './photos.js';
 import { cleanSizes, capacityLabel, CAPACITY_NOTE } from './capacity.js';
 import { FALLBACK_BUILDING_NAMES } from './studyspots.js';
+import { placeLabels } from './labels.js';
 
 /* ---------- constants ---------- */
 const MAP_CENTER = [43.4729, -80.5489]; // only used if no building has coordinates
@@ -14,6 +15,9 @@ const CORE_RADIUS_KM = 1; // the initial view fits buildings within this distanc
 const STRIP_START = 7 * 60, STRIP_END = 22 * 60;
 const COLOR_NONE = [232, 234, 236], COLOR_ALL = [30, 122, 79];
 const DAY_NAMES = ['', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+// Phones: the rooms panel is a bottom sheet over the map, and the footer lives in the Filters sheet.
+const PHONE = window.matchMedia('(max-width: 819px)');
+const phone = () => PHONE.matches;
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 /* ---------- state ---------- */
@@ -177,6 +181,11 @@ function polygonCenter(coords) {
 function initMap() {
   computeCampus();
   map = L.map('map', { center: campusCenter || MAP_CENTER, zoom: MAP_ZOOM, zoomControl: true, maxZoom: 19, zoomSnap: 0.25 });
+  // Phones get a shorter attribution (OSM credit kept, Leaflet's own prefix dropped) so it fits beside the key.
+  const prefix = map.attributionControl.options.prefix;
+  const syncAttribution = () => map.attributionControl.setPrefix(phone() ? false : prefix);
+  syncAttribution();
+  PHONE.addEventListener('change', syncAttribution);
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
     maxZoom: 19,
     attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
@@ -214,6 +223,7 @@ function initMap() {
   const sync = () => {
     $('map').classList.toggle('zoom-far', map.getZoom() < 15);
     $('map').classList.toggle('zoom-near', map.getZoom() >= 17);
+    declutterLabels();
   };
   map.on('zoomend', sync);
   sync();
@@ -269,14 +279,19 @@ function addLocateControl() {
     btn.classList.remove('busy');
     say(e.code === 1 ? 'Location is blocked for this site.' : "Couldn't find your location.");
   });
-  const Ctl = L.Control.extend({ options: { position: 'topleft' }, onAdd: () => box });
-  new Ctl().addTo(map);
+  // Bottom right (above the attribution) is easier to reach with a thumb on a phone.
+  const where = () => (phone() ? 'bottomright' : 'topleft');
+  const Ctl = L.Control.extend({ options: { position: where() }, onAdd: () => box });
+  const ctl = new Ctl().addTo(map);
+  PHONE.addEventListener('change', () => ctl.setPosition(where()));
 }
 
 function addLegend() {
   const Ctl = L.Control.extend({
     options: { position: 'bottomleft' },
-    onAdd: () => h('p', { class: 'map-legend' }, 'Greener = more rooms free. Labels show free/total.'),
+    onAdd: () => h('p', { class: 'map-legend' },
+      h('span', { class: 'wide-only' }, 'Greener = more rooms free. Labels show free/total.'),
+      h('span', { class: 'narrow-only' }, 'Greener = more free. Labels: free/total')),
   });
   new Ctl().addTo(map);
 }
@@ -312,6 +327,24 @@ function updateMap() {
       el.replaceChildren(h('span', { class: 'bl' }, h('b', null, code), h('span', { class: 'bl-n' }, `${match}/${total}`)));
     }
   }
+  declutterLabels();
+}
+
+// Hide labels that would overlap a more important one (the open building first, then buildings with
+// more rooms). They come back as you zoom in; every building stays tappable through its shape.
+function declutterLabels() {
+  if (!map) return;
+  const items = [];
+  for (const [code, l] of bLayers) {
+    const el = l.label.getElement(), bl = el?.firstElementChild;
+    if (!bl) continue;
+    const r = bl.getBoundingClientRect();
+    if (!r.width) continue;
+    const priority = state.selected === code ? 1e9 : (state.roomsByBuilding.get(code)?.length || 0);
+    items.push({ id: code, el, priority, box: { x: r.left, y: r.top, w: r.width, h: r.height } });
+  }
+  const show = placeLabels(items);
+  for (const it of items) it.el.classList.toggle('bl-hide', !show.has(it.id));
 }
 
 /* ---------- strip (day timeline for one room) ---------- */
@@ -440,7 +473,7 @@ function renderPanel() {
   if (!kids.length) { panel.replaceChildren(); return; }
   const [title, ...rest] = kids.filter(Boolean);
   panel.replaceChildren(
-    h('div', { class: 'panel-head' }, title,
+    h('div', { class: 'panel-head' }, h('span', { class: 'grab', 'aria-hidden': 'true' }), title,
       h('button', { type: 'button', class: 'panel-close', 'aria-label': 'Close', title: 'Close', onclick: closePanel }, '×')),
     ...rest);
 
@@ -458,7 +491,26 @@ function reducedMotion() {
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
+let closing = null;
 function closePanel() {
+  const panel = $('panel');
+  // On a phone, slide the sheet down first (unless the user prefers less motion).
+  if (phone() && !panel.hidden && !reducedMotion()) {
+    if (closing) return;
+    const was = selectionKey();
+    panel.classList.add('closing');
+    closing = setTimeout(() => {
+      closing = null;
+      panel.classList.remove('closing');
+      panel.style.transform = '';
+      if (selectionKey() === was) closePanelNow();
+    }, 200);
+    return;
+  }
+  closePanelNow();
+}
+
+function closePanelNow() {
   const hadFocus = $('panel').contains(document.activeElement);
   state.selected = null;
   layers?.clearLibrary();
@@ -466,18 +518,75 @@ function closePanel() {
   if (hadFocus) $('map').focus({ preventScroll: true });
 }
 
-// Show or hide the panel. The map is resized without panning, so what is on screen stays put;
-// if the selected building ends up under the panel, pan to it.
+const selectionKey = () => (layers?.selectedLibrary() ? `lib:${layers.selectedLibrary()}` : state.selected || '');
+
+// Pixels at the bottom of the map hidden under the rooms sheet (phones only; on wider screens the
+// panel sits beside the map instead).
+function sheetCover() {
+  const panel = $('panel');
+  if (!map || !phone() || panel.hidden) return 0;
+  return Math.max(0, map.getSize().y - panel.offsetTop);
+}
+
+// Map centre that puts `ll` in the middle of the part of the map you can see at zoom `z`.
+function centerFor(ll, z) {
+  const cover = sheetCover();
+  return cover ? map.unproject(map.project(ll, z).add([0, cover / 2]), z) : L.latLng(ll);
+}
+
+// If `ll` is off screen or under the sheet, pan just enough to bring it to the middle of the clear area.
+function keepVisible(ll) {
+  const size = map.getSize(), bottom = size.y - sheetCover(), pt = map.latLngToContainerPoint(ll);
+  const mx = Math.min(48, size.x * 0.1), my = Math.min(48, bottom * 0.15);
+  if (pt.x < mx || pt.x > size.x - mx || pt.y < my || pt.y > bottom - my) {
+    map.panBy([pt.x - size.x / 2, pt.y - bottom / 2], { animate: !reducedMotion() });
+  }
+}
+
+// Show or hide the panel. On wide screens the map is resized without panning, so what is on screen
+// stays put; whenever the selection changes and it ends up under the panel/sheet, pan to it.
+let lastSel = '';
 function syncPanel() {
   const open = !!(state.selected || layers?.selectedLibrary());
   const panel = $('panel');
-  if (panel.hidden === !open) return;
-  panel.hidden = !open;
-  document.body.classList.toggle('has-panel', open);
-  if (!map) return;
-  map.invalidateSize({ pan: false });
-  const ll = !open ? null : state.selected ? bLayers.get(state.selected)?.label.getLatLng() : layers?.selectedLibLatLng();
-  if (ll && !map.getBounds().pad(-0.1).contains(ll)) map.panTo(ll, { animate: !reducedMotion() });
+  const key = selectionKey();
+  const changed = key !== lastSel;
+  lastSel = key;
+  if (panel.hidden !== !open) {
+    panel.hidden = !open;
+    document.body.classList.toggle('has-panel', open);
+    if (map) map.invalidateSize({ pan: false });
+  }
+  if (!map || !open || !changed) return;
+  const ll = state.selected ? bLayers.get(state.selected)?.label.getLatLng() : layers?.selectedLibLatLng();
+  if (ll) keepVisible(ll);
+}
+
+// Phones: drag the sheet's header down to dismiss it. Plain pointer events, no library.
+function initSheet() {
+  const panel = $('panel');
+  let id = null, y0 = 0, t0 = 0, dy = 0;
+  panel.addEventListener('pointerdown', (e) => {
+    if (!phone() || id !== null || closing || !e.target.closest('.panel-head') || e.target.closest('button, a')) return;
+    id = e.pointerId; y0 = e.clientY; t0 = performance.now(); dy = 0;
+    panel.setPointerCapture(id);
+    panel.classList.add('dragging');
+  });
+  panel.addEventListener('pointermove', (e) => {
+    if (e.pointerId !== id) return;
+    dy = Math.max(0, e.clientY - y0);
+    panel.style.transform = dy ? `translateY(${dy}px)` : '';
+  });
+  const end = (e) => {
+    if (e.pointerId !== id) return;
+    id = null;
+    panel.classList.remove('dragging');
+    const fast = dy > 24 && dy / Math.max(1, performance.now() - t0) > 0.5;
+    if (dy > Math.min(120, panel.offsetHeight / 3) || fast) closePanel();
+    else panel.style.transform = '';
+  };
+  panel.addEventListener('pointerup', end);
+  panel.addEventListener('pointercancel', end);
 }
 
 function buildingView(date, ctx) {
@@ -486,7 +595,9 @@ function buildingView(date, ctx) {
   const bName = b.name || FALLBACK_BUILDING_NAMES[code];
   const rooms = (state.roomsByBuilding.get(code) || []).slice()
     .sort((a, c) => a.room.localeCompare(c.room, 'en', { numeric: true }));
-  const rows = rooms.map((r) => ({ r, s: roomStatus(r, date) }));
+  // Free rooms first; room-number order within each group (sort is stable).
+  const rows = rooms.map((r) => ({ r, s: roomStatus(r, date) }))
+    .sort((a, c) => Number(c.s.free) - Number(a.s.free));
   const freeCount = rows.filter((x) => x.s.free).length;
   const shown = rows.filter((x) => passes(x.s));
   const out = [
@@ -511,8 +622,9 @@ function buildingView(date, ctx) {
 
 /* ---------- selection ---------- */
 function panTo(latlng, far) {
-  if (far) map.setView(latlng, 17, { animate: false });
-  else map.flyTo(latlng, Math.max(map.getZoom(), 17), { animate: !reducedMotion(), duration: 0.6 });
+  const z = far ? 17 : Math.max(map.getZoom(), 17);
+  if (far) map.setView(centerFor(latlng, z), z, { animate: false });
+  else map.flyTo(centerFor(latlng, z), z, { animate: !reducedMotion(), duration: 0.6 });
 }
 
 function selectBuilding(code, opts = {}) {
@@ -562,6 +674,7 @@ function initSearch() {
   const close = () => { list.hidden = true; q.setAttribute('aria-expanded', 'false'); active = -1; q.removeAttribute('aria-activedescendant'); };
   const choose = (it) => {
     close();
+    if (phone()) q.blur(); // put the keyboard away so the rooms sheet has room
     if (it.kind === 'building') { q.value = it.code; selectBuilding(it.code, { pan: true }); }
     else { q.value = it.room.id; selectBuilding(it.room.building, { pan: true, room: it.room.id }); }
   };
@@ -613,6 +726,24 @@ function initControls() {
 
   const fBtn = $('filters-btn'), fBox = $('filters');
   fBtn.addEventListener('click', () => setFiltersOpen(fBox.hidden));
+  $('filters-done').addEventListener('click', () => { setFiltersOpen(false); fBtn.focus({ preventScroll: true }); });
+
+  // On phones the credit and "About the data" move from the footer row into the Filters sheet.
+  const foot = document.querySelector('.foot'), footHome = foot.parentNode, footNext = foot.nextSibling;
+  const placeFoot = () => {
+    if (phone()) fBox.append(foot);
+    else if (foot.parentNode !== footHome) footHome.insertBefore(foot, footNext);
+  };
+  placeFoot();
+  PHONE.addEventListener('change', placeFoot);
+
+  // Keep the search results above the on-screen keyboard: --vvh is the height you can actually see.
+  const vv = window.visualViewport;
+  if (vv) {
+    const setVvh = () => document.documentElement.style.setProperty('--vvh', `${Math.round(vv.height)}px`);
+    vv.addEventListener('resize', setVvh);
+    setVvh();
+  }
   document.addEventListener('click', (e) => {
     if (!fBox.hidden && !fBox.contains(e.target) && !fBtn.contains(e.target)) setFiltersOpen(false);
   });
@@ -702,6 +833,7 @@ async function boot() {
   syncFromNow();
   initControls();
   initSearch();
+  initSheet();
   initMap();
   layers = initLayers({
     h, $, state, bLayers,
