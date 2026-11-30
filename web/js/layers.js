@@ -377,7 +377,7 @@ export function initLayers(ctx) {
     const conflict = info.busy.kind === 'live' && info.status.state === 'closed';
     return [
       h('h2', { class: 'panel-title' }, lib.name),
-      h('p', { class: 'panel-sub' }, statusPill(info.status), ctx.state.live ? ' now' : ` at ${formatMinutes(info.parts.minutes)}`),
+      h('p', { class: 'panel-sub' }, statusPill(info.status), ` ${ctx.whenText()}`),
       conflict ? h('p', { class: 'far-note' }, 'Waitz reports this library as open, but the regular hours say closed. Extended hours may be in effect; check the official hours.') : null,
       h('section', { class: 'lib-sec', 'aria-label': 'Busyness' }, h('h3', null, 'How busy'), busyBlock(lib, info), liveCredit(lib)),
       zoneList(lib, info),

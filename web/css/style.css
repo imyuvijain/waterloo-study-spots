@@ -44,7 +44,7 @@ body > .stage { grid-row: 4; }
 body > .foot { grid-row: 5; }
 h1, h2, h3, p, ul, ol { margin: 0; padding: 0; }
 ul, ol { list-style: none; }
-button, input { font: inherit; color: inherit; }
+button, input, select { font: inherit; color: inherit; }
 button { cursor: pointer; }
 a { color: inherit; }
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
@@ -67,7 +67,7 @@ a { color: inherit; }
 .brand { font-size: 0.95rem; font-weight: 600; white-space: nowrap; }
 .brand a { text-decoration: none; }
 
-.when { display: flex; align-items: center; gap: 0.35rem; }
+.when { display: flex; align-items: center; gap: 0.35rem; margin-left: auto; }
 .now, .filters-btn {
   padding: 0.3rem 0.75rem; border-radius: var(--r);
   border: 1px solid var(--line-2); background: var(--bg); color: var(--ink-2); white-space: nowrap;
@@ -75,11 +75,17 @@ a { color: inherit; }
 .now:hover, .filters-btn:hover { border-color: var(--ink-2); color: var(--ink); }
 .now[aria-pressed="true"] { border-color: var(--ink); background: var(--ink); color: #fff; }
 .filters-btn[aria-expanded="true"] { border-color: var(--ink); color: var(--ink); }
-#time-in {
+#time-in, #day-in {
   padding: 0.27rem 0.4rem; border: 1px solid var(--line-2); border-radius: var(--r); background: var(--bg); color: var(--ink);
 }
+/* a plain native select (the phone picker wheel), drawn like the time input with a thin caret */
+#day-in {
+  -webkit-appearance: none; appearance: none; padding-right: 1.4rem; cursor: pointer;
+  background: var(--bg) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%235f6368' stroke-width='1.4'/%3E%3C/svg%3E") no-repeat right 0.5rem center;
+}
+#day-in:hover, #time-in:hover { border-color: var(--ink-2); }
 
-.search { position: relative; flex: 1 1 14rem; max-width: 28rem; margin-left: auto; }
+.search { position: relative; flex: 1 1 14rem; max-width: 28rem; }
 .search input {
   width: 100%; padding: 0.35rem 0.65rem; border-radius: var(--r);
   border: 1px solid var(--line-2); background: var(--bg);
@@ -149,10 +155,17 @@ a { color: inherit; }
   background: rgb(255 255 255 / 0.9); border-radius: 3px;
 }
 .locate { display: flex; align-items: flex-start; gap: 0.4rem; }
-.leaflet-bar a.locate-btn { display: grid; place-items: center; color: var(--ink); }
-.locate-btn.busy { color: var(--ink-3); }
+.locate-btn {
+  display: inline-flex; align-items: center; gap: 0.4rem; min-height: 36px; padding: 0 0.85rem 0 0.7rem;
+  border: 1px solid var(--line-2); border-radius: 999px; background: var(--bg); color: var(--ink);
+  font: 500 0.875rem/1 var(--font); white-space: nowrap; box-shadow: 0 1px 4px rgb(0 0 0 / 0.14);
+}
+.locate-btn:hover { border-color: var(--ink-2); }
+.locate-btn svg { flex: none; color: var(--focus); }
+.locate-btn.busy { color: var(--ink-2); cursor: progress; }
+.locate-btn.busy svg { color: var(--ink-3); }
 .locate-msg {
-  margin: 0; padding: 0.2rem 0.5rem; font-size: 0.8rem; color: var(--ink); white-space: nowrap;
+  margin: 0; padding: 0.2rem 0.5rem; font-size: 0.8rem; color: var(--ink); max-width: 16rem;
   background: var(--bg); border: 1px solid var(--line-2); border-radius: 4px;
 }
 .locate-msg:empty { display: none; }
@@ -364,13 +377,18 @@ a { color: inherit; }
     flex-wrap: wrap; gap: 0.5rem;
     padding: 0.5rem max(0.75rem, env(safe-area-inset-right)) 0.5rem max(0.75rem, env(safe-area-inset-left));
   }
-  .brand { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-  .search { flex: 1 1 60%; max-width: none; margin-left: 0; }
-  .search input, #time-in { font-size: 16px; } /* below 16px iOS zooms the page on focus */
-  .now, .filters-btn, #time-in, .search input { min-height: 44px; }
-  .now, .filters-btn { padding: 0 0.9rem; }
+  /* row 1: name + search; row 2: Now, day, time, then Filters on the right */
+  .brand { flex: 0 1 6.5rem; min-width: 0; line-height: 1.2; white-space: normal; }
+  .search { position: static; flex: 1 1 10rem; max-width: none; } /* results span the whole header */
+  .results { left: max(0.75rem, env(safe-area-inset-left)); right: max(0.75rem, env(safe-area-inset-right)); }
+  .when { margin-left: 0; gap: 0.3rem; }
+  .filters-btn { margin-left: auto; }
+  .search input, #time-in, #day-in { font-size: 16px; } /* below 16px iOS zooms the page on focus */
+  .now, .filters-btn, #time-in, #day-in, .search input { min-height: 44px; }
+  .now, .filters-btn { padding: 0 0.7rem; }
   .search input { padding: 0 0.7rem; }
   #time-in { padding: 0 0.4rem; }
+  #day-in { padding: 0 1.35rem 0 0.5rem; background-position: right 0.5rem center; }
   .results li { padding: 0.75rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } /* about 44px tall */
   .note { padding: 0.25rem max(0.75rem, env(safe-area-inset-left)); }
 
@@ -405,10 +423,13 @@ a { color: inherit; }
   .leaflet-container .leaflet-right { right: env(safe-area-inset-right); }
   .leaflet-container .leaflet-control-attribution { font-size: 10px; padding: 0 4px; }
   .leaflet-bottom .leaflet-control.map-legend { margin-bottom: 4px; margin-left: 6px; font-size: 11px; }
-  .leaflet-bottom.leaflet-right .leaflet-control.locate { margin: 0 10px 10px 0; }
+  /* "Near you": a labelled pill bottom right, above the attribution, under the thumb */
+  .leaflet-bottom.leaflet-right .leaflet-control.locate { margin: 0 10px 8px 0; }
   .locate { flex-direction: row-reverse; align-items: center; }
-  .leaflet-touch .leaflet-bar a.locate-btn, .leaflet-bar a.locate-btn { width: 44px; height: 44px; border-radius: 8px; }
-  .leaflet-touch .leaflet-bar:has(.locate-btn) { border-radius: 9px; }
+  .locate-btn { min-height: 44px; padding: 0 1rem 0 0.85rem; font-size: 15px; box-shadow: 0 2px 8px rgb(0 0 0 / 0.16); }
+  .locate-msg { max-width: calc(100vw - 10rem); }
+  /* hidden while a sheet (rooms, Near you, Filters) covers the map */
+  .has-panel .leaflet-control.locate, body:has(.filters:not([hidden])) .leaflet-control.locate { display: none; }
   .has-panel .leaflet-container .leaflet-bottom { bottom: var(--sheet-h); }
   .has-panel .map-legend { display: none; }
 
@@ -434,6 +455,10 @@ a { color: inherit; }
   .back-link { min-height: 44px; margin: -0.6rem 0 -0.2rem; }
   .photo-close { width: 44px; height: 44px; margin: -0.4rem -0.6rem 0 0; }
   .foot { padding: 0.35rem 0.75rem; }
+}
+
+@media (min-width: 560px) and (max-width: 819px) {
+  .brand { flex-basis: auto; white-space: nowrap; }
 }
 
 @keyframes sheet-in { from { transform: translateY(100%); } }

@@ -1,12 +1,13 @@
 import {
   torontoParts, busyNow, nextBusy, freeForMinutes, formatMinutes,
 } from './availability.js';
-import { initLayers } from './layers.js?v=simple1';
+import { initLayers } from './layers.js?v=day1';
 import { cleanManifest, photosFor, stepIndex } from './photos.js';
 import { cleanSizes, capacityLabel, CAPACITY_NOTE } from './capacity.js';
 import { FALLBACK_BUILDING_NAMES } from './studyspots.js';
 import { placeLabels } from './labels.js';
 import { isOnCampus, nearestBuildings, walkLabel } from './nearby.js';
+import { dayOptions, shortDay, weekdayName, whenPhrase } from './days.js';
 
 /* ---------- constants ---------- */
 const MAP_CENTER = [43.4729, -80.5489]; // only used if no building has coordinates
@@ -15,19 +16,17 @@ const CAMPUS_RADIUS_KM = 3; // buildings farther than this from the median build
 const CORE_RADIUS_KM = 1; // the initial view fits buildings within this distance of the median building
 const STRIP_START = 7 * 60, STRIP_END = 22 * 60;
 const COLOR_NONE = [232, 234, 236], COLOR_ALL = [30, 122, 79];
-const DAY_NAMES = ['', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 // Phones: the rooms panel is a bottom sheet over the map, and the footer lives in the Filters sheet.
 const PHONE = window.matchMedia('(max-width: 819px)');
 const phone = () => PHONE.matches;
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 /* ---------- state ---------- */
 const state = {
   data: null,
   rooms: [],
   roomsByBuilding: new Map(),
-  live: true, // false once a later time is picked; the date is always today
-  dateStr: null,
+  live: true, // false once a day or time is picked
+  dateStr: null, // the picked Toronto day, today or one of the next six
   minutes: 0,
   minFree: 'all', // 'all' | 0 | 30 | 60 | 120
   selected: null, // building code
@@ -78,10 +77,11 @@ function syncFromNow() {
   state.minutes = p.minutes;
 }
 
-function prettyDay(dateStr) {
-  const [y, m, d] = dateStr.split('-').map(Number);
-  const wd = DAY_NAMES[((new Date(Date.UTC(y, m - 1, d)).getUTCDay() + 6) % 7) + 1];
-  return `${wd} ${MONTHS[m - 1]} ${d}`;
+const prettyDay = shortDay;
+
+// "now", "at 11:00", "tomorrow at 11:00", "on Wed 2 Dec at 11:00"
+function whenText() {
+  return whenPhrase({ ...state, todayStr: torontoParts(new Date()).dateStr });
 }
 
 /* ---------- schedule helpers (date-range aware, mirrors availability.js semantics) ---------- */
@@ -244,12 +244,19 @@ const LOCATE_SVG = '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden=
 function addLocateControl() {
   let me = null, msgTimer;
   const box = L.DomUtil.create('div', 'locate');
-  const btn = L.DomUtil.create('a', 'locate-btn', L.DomUtil.create('div', 'leaflet-bar', box));
-  btn.href = '#';
-  btn.setAttribute('role', 'button');
-  btn.setAttribute('aria-label', 'Show my location');
-  btn.title = 'Show my location';
+  const btn = L.DomUtil.create('button', 'locate-btn', box);
+  btn.type = 'button';
+  btn.setAttribute('aria-label', 'Near you: show my location and free rooms close by');
+  btn.title = 'Show my location and free rooms close by';
+  const label = h('span', null, 'Near you');
   btn.innerHTML = LOCATE_SVG;
+  btn.append(label);
+  const setBusy = (on) => {
+    btn.classList.toggle('busy', on);
+    btn.setAttribute('aria-busy', String(on));
+    label.textContent = on ? 'Locating\u2026' : 'Near you';
+    msg.classList.toggle('sr-only', on); // the button says it; screen readers still hear the status
+  };
   const msg = L.DomUtil.create('p', 'locate-msg', box);
   msg.setAttribute('role', 'status');
   const say = (text, ms = 5000) => {
@@ -261,12 +268,12 @@ function addLocateControl() {
   L.DomEvent.on(btn, 'click', (e) => {
     L.DomEvent.preventDefault(e);
     if (btn.classList.contains('busy')) return;
-    btn.classList.add('busy');
+    setBusy(true);
     say('Finding your location', 0);
     map.locate({ setView: false, enableHighAccuracy: true, timeout: 10000, maximumAge: 30000 });
   });
   map.on('locationfound', (e) => {
-    btn.classList.remove('busy');
+    setBusy(false);
     me?.remove();
     me = L.layerGroup([
       L.circle(e.latlng, { radius: e.accuracy, weight: 1, color: '#1a5fd0', fillColor: '#1a5fd0', fillOpacity: 0.08, interactive: false }),
@@ -284,7 +291,7 @@ function addLocateControl() {
     if (state.nearby) { state.nearby = null; render(); }
   });
   map.on('locationerror', (e) => {
-    btn.classList.remove('busy');
+    setBusy(false);
     say(e.code === 1 ? 'Location is blocked for this site.' : "Couldn't find your location.");
   });
   // Bottom right (above the attribution) is easier to reach with a thumb on a phone.
@@ -660,7 +667,7 @@ function nearbyView(date) {
   });
   nearbyShown = list.map((x) => x.code);
   const dur = state.minFree !== 'all' && state.minFree > 0 ? ` for ${fmtDuration(state.minFree)}+` : '';
-  const when = state.live ? ' now' : ` at ${formatMinutes(state.minutes)}`;
+  const when = ` ${whenText()}`;
   const out = [
     h('h2', { class: 'panel-title' }, 'Near you'),
     h('p', { class: 'panel-sub' }, `Closest buildings with a room free${when}${dur}`),
@@ -810,7 +817,16 @@ function setFiltersOpen(open) {
 }
 
 function initControls() {
-  const timeIn = $('time-in');
+  const timeIn = $('time-in'), dayIn = $('day-in');
+  dayIn.addEventListener('change', () => {
+    if (!dayIn.value) return;
+    // Picking today while live stays live; otherwise keep the chosen time (the current one if it was live).
+    if (state.live && dayIn.value === torontoParts(new Date()).dateStr) return;
+    if (state.live) syncFromNow();
+    state.live = false;
+    state.dateStr = dayIn.value;
+    render();
+  });
   timeIn.addEventListener('change', () => {
     if (!timeIn.value) return;
     state.live = false;
@@ -874,9 +890,29 @@ function classRange() {
   return _classRange;
 }
 
+let dayKey = '';
+function renderDays() {
+  const opts = dayOptions(new Date());
+  const key = opts[0].value;
+  if (key !== dayKey) {
+    dayKey = key;
+    $('day-in').replaceChildren(...opts.map((o) => h('option', { value: o.value }, o.label)));
+  }
+  // A picked day that has slipped into the past (midnight passed) becomes today.
+  if (state.dateStr < key) state.dateStr = key;
+  $('day-in').value = state.dateStr;
+}
+
+// Classes on the picked day across all rooms (weekly meetings whose date range covers it).
+function classesOn(dateStr, weekday) {
+  let n = 0;
+  for (const r of state.rooms) n += activeIntervals(r, dateStr, weekday).length;
+  return n;
+}
+
 function renderControls() {
   if (state.live) syncFromNow();
-  else state.dateStr = torontoParts(new Date()).dateStr; // a picked time is always today
+  renderDays();
   const timeIn = $('time-in');
   if (document.activeElement !== timeIn) timeIn.value = formatMinutes(state.minutes);
   $('now-btn').setAttribute('aria-pressed', String(state.live));
@@ -888,6 +924,11 @@ function renderControls() {
   const rng = classRange();
   if (rng && (state.dateStr < rng[0] || state.dateStr > rng[1])) {
     notes.push(`Outside the class period (${prettyDay(rng[0])} to ${prettyDay(rng[1])}), so most rooms show as free.`);
+  } else {
+    const n = classesOn(state.dateStr, torontoParts(currentDate()).weekday);
+    const day = `${weekdayName(state.dateStr)}s`;
+    if (n === 0) notes.push(`No classes scheduled on ${day}, so every room shows as free.`);
+    else if (n < 20) notes.push(`Only ${n} class${n === 1 ? '' : 'es'} scheduled on ${day}, so most rooms show as free.`);
   }
   if (state.minutes < 7 * 60 || state.minutes >= 22 * 60) notes.push('Outside usual class hours; buildings may be locked.');
   const note = $('when-note');
@@ -939,6 +980,7 @@ async function boot() {
     h, $, state, bLayers,
     getMap: () => map,
     currentDate,
+    whenText,
     classRange,
     loadJson,
     render,
@@ -952,9 +994,9 @@ async function boot() {
 
   let lastKey = '';
   setInterval(() => {
-    if (!state.live) return;
     const p = torontoParts(new Date());
-    const key = `${p.dateStr} ${p.minutes}`;
+    // Live: repaint every minute. Picked: only when the day rolls over, so "Today" stays right.
+    const key = state.live ? `${p.dateStr} ${p.minutes}` : p.dateStr;
     if (key !== lastKey) { lastKey = key; render({ keepFocus: true }); }
   }, 15000);
 }

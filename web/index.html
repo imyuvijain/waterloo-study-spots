@@ -13,11 +13,11 @@
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css"
         integrity="sha512-h9FcoyWjHcOcmEVkxOfTLnmZFWIH0iZhZT1H2TbOq55xssQGEJHEaIm+PgoUaZbRvQTNTluNOEfb1ZRy6D3BOw=="
         crossorigin="anonymous" referrerpolicy="no-referrer">
-  <link rel="stylesheet" href="css/style.css?v=near1">
+  <link rel="stylesheet" href="css/style.css?v=day1">
   <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"
           integrity="sha512-puJW3E/qXDqYp9IfhAI54BJEaWIfloJ7JWs7OeD5i6ruC9JZL1gERT1wjtwXFlh7CjE7ZJ+/vcRZRkIYIb6p4g=="
           crossorigin="anonymous" referrerpolicy="no-referrer"></script>
-  <script type="module" src="js/app.js?v=near1"></script>
+  <script type="module" src="js/app.js?v=day1"></script>
 </head>
 <body>
   <div id="demo-banner" class="demo-banner" role="alert" hidden>
@@ -27,17 +27,19 @@
   <header class="top">
     <h1 class="brand"><a href="./">Waterloo Lecture Halls</a></h1>
 
-    <div class="when" role="group" aria-label="Time">
-      <button type="button" id="now-btn" class="now" aria-pressed="true">Now</button>
-      <label for="time-in" class="sr-only">Time today (Toronto time)</label>
-      <input type="time" id="time-in" step="300">
-    </div>
-
     <div class="search" role="search">
       <label for="q" class="sr-only">Search buildings and rooms</label>
       <input id="q" type="search" placeholder="Search building or room" autocomplete="off" enterkeyhint="search"
              role="combobox" aria-expanded="false" aria-controls="q-results" aria-autocomplete="list">
       <ul id="q-results" class="results" role="listbox" hidden></ul>
+    </div>
+
+    <div class="when" role="group" aria-label="Day and time">
+      <button type="button" id="now-btn" class="now" aria-pressed="true">Now</button>
+      <label for="day-in" class="sr-only">Day</label>
+      <select id="day-in"><option value="">Today</option></select>
+      <label for="time-in" class="sr-only">Time (Toronto time)</label>
+      <input type="time" id="time-in" step="300">
     </div>
 
     <button type="button" id="filters-btn" class="filters-btn" aria-expanded="false" aria-controls="filters">Filters</button>
