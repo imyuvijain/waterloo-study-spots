@@ -1,0 +1,7 @@
+name = "waterloo-halls-locks"
+main = "src/index.js"
+compatibility_date = "2025-06-01"
+
+[[kv_namespaces]]
+binding = "LOCKS"
+id = "9d6230fd43694c1e9784bf09b38d3cd8"

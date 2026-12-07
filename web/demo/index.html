@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="robots" content="noindex">
+  <title>Waterloo Free Lecture Halls</title>
+  <meta name="description" content="Waterloo Free Lecture Halls: which University of Waterloo lecture halls and classrooms have no class scheduled right now, on a campus map.">
+  <meta name="author" content="Yuvi Jain">
+  <meta name="theme-color" content="#ffffff">
+  <meta property="og:title" content="Waterloo Free Lecture Halls">
+  <meta property="og:description" content="Find a University of Waterloo lecture hall or classroom with no class scheduled right now.">
+  <meta property="og:type" content="website">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css"
+        integrity="sha512-h9FcoyWjHcOcmEVkxOfTLnmZFWIH0iZhZT1H2TbOq55xssQGEJHEaIm+PgoUaZbRvQTNTluNOEfb1ZRy6D3BOw=="
+        crossorigin="anonymous" referrerpolicy="no-referrer">
+  <link rel="stylesheet" href="../css/style.css?v=info1">
+  <link rel="stylesheet" href="css/demo.css">
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"
+          integrity="sha512-puJW3E/qXDqYp9IfhAI54BJEaWIfloJ7JWs7OeD5i6ruC9JZL1gERT1wjtwXFlh7CjE7ZJ+/vcRZRkIYIb6p4g=="
+          crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+  <script type="module" src="js/app.js"></script>
+</head>
+<body>
+  <div id="demo-banner" class="demo-banner" role="alert" hidden>
+    <strong>Demo data</strong> <span>&mdash; not real availability.</span> <span class="wide-only">Every room and class below is made up.</span>
+  </div>
+
+  <header class="top">
+    <h1 class="brand"><a href="./"><span>Waterloo Free</span> <span>Lecture Halls</span></a></h1>
+    <button type="button" id="info-btn" class="info-btn" aria-label="About this site" title="About this site"
+            aria-haspopup="dialog" aria-controls="info">
+      <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true" focusable="false">
+        <circle cx="10" cy="10" r="8.25" fill="none" stroke="currentColor" stroke-width="1.4"/>
+        <path d="M10 8.9v5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+        <circle cx="10" cy="6.1" r="1" fill="currentColor"/>
+      </svg>
+    </button>
+
+    <div class="search" role="search">
+      <label for="q" class="sr-only">Search buildings and rooms</label>
+      <input id="q" type="search" placeholder="Search building or room" autocomplete="off" enterkeyhint="search"
+             role="combobox" aria-expanded="false" aria-controls="q-results" aria-autocomplete="list">
+      <ul id="q-results" class="results" role="listbox" hidden></ul>
+    </div>
+
+    <div class="when" role="group" aria-label="Day and time">
+      <button type="button" id="now-btn" class="now" aria-pressed="true">Now</button>
+      <label for="day-in" class="sr-only">Day</label>
+      <select id="day-in"><option value="">Today</option></select>
+      <label for="time-in" class="sr-only">Time (Toronto time)</label>
+      <input type="time" id="time-in" step="300">
+    </div>
+
+    <button type="button" id="filters-btn" class="filters-btn" aria-expanded="false" aria-controls="filters">Filters</button>
+
+    <div id="filters" class="filters" role="group" aria-label="Filters" hidden>
+      <div class="filters-head">
+        <span>Filters</span>
+        <button type="button" id="filters-done" class="filters-done">Done</button>
+      </div>
+      <fieldset class="filter">
+        <legend>Show</legend>
+        <label><input type="radio" name="minfree" value="all" checked><span>All</span></label>
+        <label><input type="radio" name="minfree" value="0"><span>Free</span></label>
+        <label><input type="radio" name="minfree" value="30"><span>30 min+</span></label>
+        <label><input type="radio" name="minfree" value="60"><span>1 h+</span></label>
+        <label><input type="radio" name="minfree" value="120"><span>2 h+</span></label>
+      </fieldset>
+      <fieldset class="filter" id="layer-toggles">
+        <legend>Map</legend>
+        <label><input type="checkbox" id="layer-libs"><span>Libraries</span></label>
+        <label><input type="checkbox" id="layer-spots"><span>Study spots</span></label>
+      </fieldset>
+      <fieldset class="filter" id="spot-tags" hidden>
+        <legend>Spot tags</legend>
+      </fieldset>
+      <p id="layer-status" class="layer-status" role="status"></p>
+    </div>
+    <div class="scrim" aria-hidden="true"></div>
+  </header>
+
+  <p id="when-note" class="note" hidden></p>
+
+  <main class="stage">
+    <div id="map" class="map" role="region" aria-label="Campus map. Every building can also be opened with the search box."></div>
+    <aside id="panel" class="panel" aria-label="Rooms" tabindex="-1" hidden></aside>
+  </main>
+
+  <footer class="foot">
+    <p>Made by <a href="https://yuvijain.com" rel="author">Yuvi Jain</a></p>
+  </footer>
+
+  <dialog id="info" class="info" aria-labelledby="info-title">
+    <div class="info-head">
+      <span class="grab" aria-hidden="true"></span>
+      <h2 id="info-title">About this site</h2>
+      <button type="button" id="info-close" class="panel-close" aria-label="Close" title="Close">&times;</button>
+    </div>
+    <p>This site shows lecture halls and classrooms with no scheduled class at the time you pick. That's all "free" means here.</p>
+    <p>A free room might still be booked for a club meeting, an event, a tutorial, an exam or a study group, and other students may already be in there studying. No class is going on, but you may not have it to yourself.</p>
+    <p class="info-fine">Times are Toronto time. The data comes from this term's class timetable, so bookings, events and exams aren't included, and rooms with no classes all term aren't listed. Seat counts marked "est." are the largest class held in the room. This site is unofficial and not affiliated with the University of Waterloo.</p>
+    <p class="info-credit">Made by <a href="https://yuvijain.com" rel="author">Yuvi Jain</a></p>
+  </dialog>
+
+  <noscript><p class="note" style="padding:1rem">This page needs JavaScript to show the map.</p></noscript>
+  <!-- Cloudflare Web Analytics --><script type='module' src='https://static.cloudflareinsights.com/beacon.min.js' data-cf-beacon='{"token": "441887567d6b4b18b1f670b1a7c4def2"}'></script><!-- End Cloudflare Web Analytics -->
+</body>
+</html>
